@@ -27,6 +27,8 @@
     --ok-border:#BFE3CC;
     --narc:#FF1A1A;
     --psy:#A31621;
+    --on-accent:#FFFFFF;
+    --text-soft:#3D4756;
     --shadow: 0 1px 2px rgba(20,30,40,0.06), 0 8px 24px rgba(20,30,40,0.05);
     color-scheme: light;
   }
@@ -47,6 +49,8 @@
       --ok-bg:#123423;
       --ok-text:#7FD79D;
       --ok-border:#1F5138;
+      --on-accent:#0B1F1B;
+      --text-soft:#B6C0CB;
       --narc:#FF4D4D;
       --psy:#D4525E;
       --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 8px 24px rgba(0,0,0,0.35);
@@ -69,7 +73,9 @@
     --ok-bg:#123423;
     --ok-text:#7FD79D;
     --ok-border:#1F5138;
-    --narc:#FF4D4D;
+    --on-accent:#0B1F1B;
+      --text-soft:#B6C0CB;
+      --narc:#FF4D4D;
     --psy:#D4525E;
     --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 8px 24px rgba(0,0,0,0.35);
     color-scheme: dark;
@@ -129,7 +135,7 @@
     padding:11px 18px;border:1px solid transparent;cursor:pointer;transition:filter .15s ease;
   }
   button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
-  button.primary{background:var(--accent);color:#fff;}
+  button.primary{background:var(--accent);color:var(--on-accent);}
   button.primary:hover{filter:brightness(1.06);}
   button.ghost{background:transparent;border-color:var(--border);color:var(--text);}
   button.ghost:hover{background:var(--surface-2);}
@@ -138,7 +144,9 @@
     padding:6px 12px;font-size:0.82rem;font-weight:500;border-radius:999px;
   }
   button.chip:hover{border-color:var(--accent);color:var(--accent-strong);}
-  .chip-row{display:flex;gap:8px;flex-wrap:wrap;}
+  .chip-row{display:flex;gap:8px;flex-wrap:nowrap;overflow-x:auto;margin:0 -14px;padding:0 14px 2px;scrollbar-width:none;}
+  .chip-row::-webkit-scrollbar{display:none;}
+  .chip-row button.chip{flex:none;white-space:nowrap;}
 
   #searchResult{min-height:1px;}
   .result-banner{
@@ -194,18 +202,33 @@
     width:min(560px, calc(100% - 32px));max-height:88vh;padding:0;border:1px solid var(--border);
     border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow);overflow:auto;
   }
-  dialog.detail::backdrop{background:rgba(10,15,20,0.55);}
+  dialog.detail::backdrop{background:rgba(10,15,20,0.5);}
+  .sheet-head{
+    position:sticky;top:0;z-index:5;height:52px;background:var(--surface);
+    display:flex;justify-content:center;padding-top:10px;
+  }
+  .sheet-handle{width:44px;height:5px;border-radius:3px;background:var(--border);display:block;}
   .detail-close{
-    position:sticky;top:10px;float:right;margin:10px 10px 0 0;z-index:2;width:34px;height:34px;padding:0;
-    border-radius:50%;background:var(--surface);border:1px solid var(--border);color:var(--text);font-size:1.1rem;line-height:1;
+    position:absolute;right:12px;top:4px;width:44px;height:44px;padding:0;
+    border-radius:50%;background:var(--surface-2);border:0;color:var(--text);
+    display:flex;align-items:center;justify-content:center;
   }
   .detail-img{
     background:var(--surface-2);display:flex;align-items:center;justify-content:center;min-height:150px;
-    padding:18px;border-bottom:1px solid var(--border);
+    margin:4px 16px 0;padding:14px;border-radius:16px;
   }
   .detail-img img{max-width:100%;max-height:230px;object-fit:contain;border-radius:8px;}
   .detail-img .noimg{color:var(--text-muted);font-size:0.86rem;text-align:center;line-height:1.6;}
-  .detail-body{padding:18px 20px 22px;display:flex;flex-direction:column;gap:14px;}
+  .detail-body{padding:14px 16px 22px;display:flex;flex-direction:column;gap:14px;}
+  @keyframes sheet-up{from{transform:translateY(40px);opacity:.6;}to{transform:none;opacity:1;}}
+  @media (max-width:767px){
+    dialog.detail{
+      width:100%;max-width:100%;max-height:92vh;max-height:92dvh;margin:auto 0 0 0;
+      border:0;border-radius:24px 24px 0 0;box-shadow:0 -8px 30px rgba(10,15,20,0.25);
+      animation:sheet-up .22s ease-out;
+    }
+  }
+  @media (prefers-reduced-motion:reduce){ dialog.detail{animation:none!important;} }
   .detail-title{font-family:'Gowun Batang','Noto Serif KR',serif;font-size:1.25rem;font-weight:700;margin:0;line-height:1.35;word-break:keep-all;}
   .detail-sub{font-size:0.82rem;color:var(--text-muted);}
   .detail-tags{display:flex;gap:6px;flex-wrap:wrap;}
@@ -218,13 +241,16 @@
   .detail-sec h3{font-size:0.95rem;margin:0 0 6px;}
   .detail-text{font-size:0.9rem;line-height:1.7;white-space:pre-line;margin:0;}
   .detail-efficacy{background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:12px 14px;}
-  .detail-tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-top:2px;}
+  .detail-tabs{
+    display:flex;border-bottom:1px solid var(--border);margin-top:2px;
+    position:sticky;top:52px;z-index:4;background:var(--surface);
+  }
   .detail-tabs button{
-    background:none;border:none;border-bottom:2px solid transparent;border-radius:0;margin-bottom:-1px;
-    padding:10px 14px;color:var(--text-muted);font-size:0.9rem;font-weight:600;
+    flex:1;background:none;border:none;border-bottom:3px solid transparent;border-radius:0;margin-bottom:-1px;
+    padding:12px 4px;min-height:44px;color:var(--text-muted);font-size:0.94rem;font-weight:500;
   }
   .detail-tabs button:hover{color:var(--text);}
-  .detail-tabs button[aria-selected="true"]{color:var(--accent-strong);border-bottom-color:var(--accent);}
+  .detail-tabs button[aria-selected="true"]{color:var(--accent-strong);font-weight:700;border-bottom-color:var(--accent);}
   .warn-sec{border:1px solid var(--border);border-radius:10px;margin-bottom:8px;background:var(--surface);}
   .warn-sec summary{cursor:pointer;padding:10px 12px;font-weight:600;font-size:0.88rem;}
   .warn-body{padding:0 12px 10px;font-size:0.86rem;line-height:1.7;}
@@ -291,7 +317,7 @@
 
   .summary-row{display:flex;gap:12px;flex-wrap:wrap;}
   .stat-tile{
-    flex:1 1 140px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;
+    flex:1 1 120px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;
     padding:14px 16px;display:flex;flex-direction:column;gap:4px;
   }
   .stat-tile .num{font-family:'Gowun Batang',serif;font-size:1.6rem;font-variant-numeric:tabular-nums;}
@@ -327,6 +353,151 @@
   footer{display:flex;flex-direction:column;gap:8px;color:var(--text-muted);font-size:0.8rem;
     border-top:1px solid var(--border);padding-top:18px;line-height:1.6;}
 
+  /* ===== 화면 구성(홈 / 인식 결과 / 파일) ===== */
+  .view{display:flex;flex-direction:column;gap:14px;}
+  .appbar{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+  .appbar h1{font-size:1.45rem;}
+  .app-badge{
+    font-size:0.75rem;font-weight:700;color:var(--accent-strong);background:var(--accent-soft);
+    border-radius:999px;padding:5px 11px;white-space:nowrap;
+  }
+  .home-top{display:flex;flex-direction:column;gap:10px;}
+  .intro{font-size:0.94rem;line-height:1.55;color:var(--text-soft);}
+  .textbtn{
+    background:none;border:0;padding:0;font-size:inherit;font-weight:700;color:var(--accent-strong);
+    text-decoration:underline;border-radius:4px;
+  }
+  .textbtn.warn{color:var(--warn-text);font-size:0.82rem;white-space:nowrap;}
+  .intro-detail{
+    display:flex;flex-direction:column;gap:6px;font-size:0.86rem;color:var(--text-muted);
+    background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;
+  }
+  .notice-strip{
+    display:flex;align-items:center;gap:8px;background:var(--warn-bg);border:1px solid var(--warn-border);
+    border-radius:10px;padding:9px 12px;color:var(--warn-text);font-size:0.82rem;line-height:1.4;
+  }
+  .notice-strip svg{flex:none;}
+  .notice-text{flex:1;}
+  .notice-full{
+    font-size:0.84rem;line-height:1.6;color:var(--warn-text);background:var(--warn-bg);
+    border:1px solid var(--warn-border);border-radius:10px;padding:10px 12px;
+  }
+
+  .cta-wrap{display:flex;flex-direction:column;gap:8px;}
+  .cta{
+    width:100%;min-height:84px;border:0;border-radius:18px;background:var(--accent);color:var(--on-accent);
+    padding:18px;display:flex;align-items:center;gap:14px;text-align:left;font-size:inherit;
+  }
+  .cta:hover{filter:brightness(1.06);}
+  .cta-ic{
+    flex:none;width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,0.2);
+    display:flex;align-items:center;justify-content:center;
+  }
+  :root[data-theme="dark"] .cta-ic{background:rgba(0,0,0,0.15);}
+  .cta-t{display:flex;flex-direction:column;gap:3px;}
+  .cta-title{font-size:1.19rem;font-weight:700;}
+  .cta-sub{font-size:0.82rem;font-weight:400;line-height:1.4;opacity:0.92;}
+  .cta-note{font-size:0.78rem;line-height:1.55;color:var(--text-muted);padding:0 4px;}
+
+  .card.compact{padding:14px;gap:12px;border-radius:16px;box-shadow:none;}
+  .card-label{font-size:0.82rem;font-weight:700;color:var(--text-muted);}
+  .card.compact .input-wrap{flex:none;}
+  .card.compact input[type="text"]{flex:none;padding:13px 46px 13px 14px;font-size:1rem;border-radius:12px;}
+  #searchCard{scroll-margin-top:12px;}
+  .card.compact .live-item{flex-wrap:nowrap;background:var(--surface-2);}
+  .card.compact .live-item .src-tag{display:none;}
+  .card.compact .live-item .name{font-size:0.94rem;}
+  .search-note{font-size:0.76rem;color:var(--text-muted);line-height:1.5;}
+
+  .file-row{
+    width:100%;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px;
+    display:flex;align-items:center;gap:12px;text-align:left;color:var(--text);min-height:60px;
+  }
+  .file-row:hover{border-color:var(--accent);}
+  .file-row-t{flex:1;display:flex;flex-direction:column;gap:2px;}
+  .file-row-title{font-size:0.94rem;font-weight:700;}
+  .file-row-sub{font-size:0.78rem;font-weight:400;color:var(--text-muted);}
+
+  .subbar{display:flex;align-items:center;gap:4px;margin-left:-8px;}
+  .back{
+    width:44px;height:44px;padding:0;background:none;border:0;border-radius:50%;color:var(--text);
+    display:flex;align-items:center;justify-content:center;
+  }
+  .back:hover{background:var(--surface-2);}
+  .sub-title{font-size:1.3rem;}
+
+  .photo-card{
+    display:flex;gap:12px;align-items:center;background:var(--surface);border:1px solid var(--border);
+    border-radius:14px;padding:10px;
+  }
+  .photo-thumb{
+    flex:none;width:58px;height:76px;object-fit:cover;border-radius:8px;border:1px solid var(--border);
+    background:var(--surface-2);
+  }
+  .photo-meta{display:flex;flex-direction:column;gap:6px;min-width:0;}
+  .rot-note{
+    font-size:0.82rem;font-weight:700;color:var(--accent-strong);background:var(--accent-soft);
+    border-radius:8px;padding:6px 10px;line-height:1.4;
+  }
+  .lines-note{font-size:0.75rem;color:var(--text-muted);}
+
+  .sum-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+  .sum-tile{
+    background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 12px;
+    display:flex;flex-direction:column;gap:2px;
+  }
+  .sum-label{font-size:0.75rem;font-weight:700;display:flex;align-items:center;gap:5px;}
+  .sum-label i{width:9px;height:9px;border-radius:50%;background:currentColor;display:inline-block;}
+  .sum-tile.kind-o{color:var(--text);}
+  .sum-num{font-family:'Gowun Batang','Noto Serif KR',serif;font-size:1.6rem;font-weight:700;line-height:1.1;color:var(--text);}
+
+  .ocr-results{display:flex;flex-direction:column;}
+  .res-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;}
+  .res-item{background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden;}
+  .res-row{
+    width:100%;background:none;border:0;border-radius:0;padding:12px 14px;min-height:56px;
+    display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;color:var(--text);
+  }
+  .res-text{display:flex;flex-direction:column;gap:3px;min-width:0;}
+  .res-name{font-size:1.06rem;font-weight:700;word-break:keep-all;}
+  .res-meta{font-size:0.8rem;font-weight:400;color:var(--text-muted);}
+  .res-row .chev{flex:none;color:var(--text-muted);transition:transform .15s ease;}
+  .res-item.open .chev{transform:rotate(90deg);}
+  .res-sub{display:flex;flex-direction:column;gap:6px;padding:0 14px 12px;}
+  .res-sub .linklike{font-size:0.86rem;}
+  .res-sub details summary{cursor:pointer;font-size:0.8rem;color:var(--text-muted);}
+
+  .text-edit{background:var(--surface);border:1px solid var(--border);border-radius:12px;}
+  .text-edit summary{
+    cursor:pointer;padding:13px 14px;font-size:0.88rem;font-weight:700;list-style:none;
+    display:flex;align-items:center;justify-content:space-between;min-height:44px;
+  }
+  .text-edit summary::-webkit-details-marker{display:none;}
+  .text-edit summary::after{
+    content:"";width:8px;height:8px;border-right:2px solid var(--text-muted);border-bottom:2px solid var(--text-muted);
+    transform:rotate(45deg);margin-right:4px;transition:transform .15s ease;
+  }
+  .text-edit[open] summary::after{transform:rotate(-135deg);}
+  .text-edit-body{display:flex;flex-direction:column;gap:8px;padding:0 14px 14px;}
+  .result-note{font-size:0.78rem;line-height:1.55;color:var(--text-muted);padding:0 4px;}
+  .result-msg{font-size:0.88rem;line-height:1.6;color:var(--text-muted);background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;}
+
+  .tabbar{display:none;}
+  @media (max-width:767px){
+    body{padding-inline:16px;padding-block:18px calc(96px + env(safe-area-inset-bottom));}
+    .page{gap:20px;}
+    .tabbar{
+      display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;height:calc(68px + env(safe-area-inset-bottom));
+      padding-bottom:env(safe-area-inset-bottom);background:var(--surface);border-top:1px solid var(--border);
+    }
+    .tabbar button{
+      flex:1;background:none;border:0;border-radius:0;padding:0;display:flex;flex-direction:column;
+      align-items:center;justify-content:center;gap:3px;color:var(--text-muted);font-size:0.75rem;font-weight:500;
+    }
+    .tabbar button[aria-current="page"]{color:var(--accent-strong);font-weight:700;}
+  }
+  @media (prefers-reduced-motion:reduce){ .res-row .chev, .text-edit summary::after{transition:none;} }
+
   [hidden]{display:none!important;}
 </style>
 </head>
@@ -334,124 +505,171 @@
 
 <div class="page">
 
-  <header class="hero">
-    <span class="eyebrow">개인 프로젝트 · 참고용 도구</span>
-    <h1>약물운전 성분 체크</h1>
-    <p class="muted">운전주의 성분 리스트(135종)를 기준으로, 내가 먹는 약에 약물운전 위험 성분이 있는지 확인합니다.</p>
-    <div class="disclaimer">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-      <span>이 결과는 <b>참고용이며 법적 판단 기준이 아닙니다.</b> 실제 복약·운전 가능 여부는 반드시 의사·약사와 상의하세요. 이 사이트는 심평원·식약처 등 공공기관이 운영하는 공식 서비스가 아닙니다.</span>
+  <!-- ===== 홈 ===== -->
+  <main id="view-home" class="view">
+    <div class="appbar">
+      <h1>약물운전 체크</h1>
+      <span class="app-badge">참고용</span>
     </div>
-  </header>
 
-  <section class="card" aria-labelledby="quick-search-h">
-    <div class="card-head">
-      <h2 id="quick-search-h">성분명 · 상품명으로 바로 확인</h2>
-      <p class="muted">성분명(영문) 또는 상품명(한글/영문)을 한 글자씩 입력하면 일치하는 약을 바로 보여줍니다.</p>
-      <p class="muted" id="quickHint" style="font-size:0.8rem;">식약처 제품 허가정보를 불러오는 중…</p>
+    <div class="home-top">
+      <p class="intro">복용 중인 약에 운전 주의 성분이 있는지 확인해요. <button type="button" class="textbtn" id="introMore" aria-expanded="false" aria-controls="introDetail">자세히</button></p>
+      <div class="intro-detail" id="introDetail" hidden>
+        <p>운전주의 성분 리스트(135종)를 기준으로, 내가 먹는 약에 약물운전 위험 성분이 있는지 확인합니다.</p>
+        <p id="quickHint">식약처 제품 허가정보를 불러오는 중…</p>
+      </div>
+      <div class="notice-strip" role="note">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+        <span class="notice-text">참고용이며 법적 판단 기준이 아니에요.</span>
+        <button type="button" class="textbtn warn" id="noticeMore" aria-expanded="false" aria-controls="noticeFull">전체 안내</button>
+      </div>
+      <p class="notice-full" id="noticeFull" hidden>이 결과는 <b>참고용이며 법적 판단 기준이 아닙니다.</b> 실제 복약·운전 가능 여부는 반드시 의사·약사와 상의하세요. 이 사이트는 심평원·식약처 등 공공기관이 운영하는 공식 서비스가 아닙니다.</p>
     </div>
-    <div class="search-row">
+
+    <div class="cta-wrap">
+      <button type="button" class="cta" id="ctaPhoto">
+        <span class="cta-ic" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        </span>
+        <span class="cta-t">
+          <span class="cta-title">사진으로 확인</span>
+          <span class="cta-sub">처방전·약봉투를 찍으면 약 이름을 읽어요</span>
+        </span>
+      </button>
+      <input type="file" id="photoPick" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true">
+      <p class="cta-note">글자가 똑바로 서 있게 찍으면 가장 정확해요. 옆으로 눕거나 거꾸로여도 자동으로 돌려서 읽어요.</p>
+      <p class="cta-note">사진은 서버로 전송되지 않고 이 기기 안에서만 처리돼요. 처음 한 번만 인식 프로그램(약 30MB)을 내려받아요.</p>
+    </div>
+
+    <section class="card compact" id="searchCard" aria-labelledby="quick-search-h">
+      <label for="quickInput" id="quick-search-h" class="card-label">이름으로 찾기</label>
       <div class="input-wrap">
         <input type="text" id="quickInput" placeholder="예: 졸피뎀, Zolpidem, 자낙스" autocomplete="off">
         <button type="button" class="input-clear" id="quickClear" aria-label="입력 지우기" hidden>&times;</button>
       </div>
-    </div>
-    <div class="chip-row" id="chipRow"></div>
-    <div class="kind-legend" aria-label="마약류 구분 색상 안내">
-      <span class="kind-m"><i></i>마약</span>
-      <span class="kind-p"><i></i>향정신성의약품(향정)</span>
-      <span class="kind-o"><i></i>그 외</span>
-    </div>
-    <div id="searchResult"></div>
-    <ul class="live-list" id="liveList" hidden></ul>
-  </section>
-
-  <section class="card" aria-labelledby="photo-h">
-    <div class="card-head">
-      <h2 id="photo-h">처방전·약봉투 사진으로 확인</h2>
-      <p class="muted">약 이름이 보이는 사진을 올리면 글자를 읽어 목록과 대조합니다. 글자가 크게 나오도록 가까이에서 평평하게, 밝은 곳에서 찍어 주세요.</p>
-      <p class="photo-tip">사진이 옆으로 눕거나 거꾸로 찍혀도 <b>자동으로 방향을 맞춰서</b> 읽습니다. 다만 <b>글자가 똑바로 서 있는 정방향</b>으로 찍으면 가장 정확합니다.</p>
-    </div>
-
-    <div class="photo-actions">
-      <button type="button" class="primary" id="photoCameraBtn">사진 찍기</button>
-      <button type="button" class="ghost" id="photoPickBtn">사진 선택</button>
-      <input type="file" id="photoCamera" accept="image/*" capture="environment" class="visually-hidden" tabindex="-1">
-      <input type="file" id="photoPick" accept="image/*" class="visually-hidden" tabindex="-1">
-    </div>
-
-    <div class="privacy-note">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-      <span>사진은 서버로 전송되지 않고 이 기기의 브라우저 안에서만 처리됩니다. 글자 인식 프로그램과 모델(약 30MB, 와이파이 권장)만 처음 한 번 내려받고, 이후에는 저장되어 빠릅니다.</span>
-    </div>
-
-    <div class="photo-progress" id="photoProgress" hidden>
-      <progress id="photoBar" max="1" value="0"></progress>
-      <span id="photoStatus"></span>
-    </div>
-    <img id="photoPreview" class="photo-preview" alt="선택한 사진" hidden>
-    <p class="muted photo-note" id="photoNote" hidden></p>
-    <div id="photoError" class="error-box" hidden></div>
-
-    <div class="ocr-edit">
-      <label for="ocrText" class="ocr-label">인식된 글자 — 잘못 읽은 부분은 고치거나, 약 이름을 직접 입력해도 됩니다</label>
-      <textarea id="ocrText" rows="5" placeholder="예: 스틸녹스정 10mg  1일 1회  취침 전"></textarea>
-      <div><button type="button" class="primary" id="ocrMatchBtn">대조하기</button></div>
-    </div>
-    <div id="ocrResults"></div>
-  </section>
-
-  <section class="card" aria-labelledby="file-check-h">
-    <div class="card-head">
-      <h2 id="file-check-h">내 투약이력 전체 확인</h2>
-      <p class="muted">심평원 <em>'내가 먹는 약! 한눈에'</em>에서 내려받은 투약이력 엑셀을 올리면, 전체 항목을 한 번에 대조합니다.</p>
-    </div>
-
-    <label class="dropzone" id="dropzone">
-      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent)"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-      <span id="dzText">클릭하거나 파일을 끌어다 놓으세요 <span class="muted">(.xlsx)</span></span>
-      <span class="fname" id="dzFname" hidden></span>
-      <input id="fileInput" type="file" accept=".xlsx,.xls">
-    </label>
-
-    <div class="privacy-note">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-      <span>업로드한 파일은 서버로 전송되지 않고, 이 브라우저 안에서만 처리됩니다. 닫으면 아무것도 남지 않습니다.</span>
-    </div>
-
-    <div id="fileError" class="error-box" hidden></div>
-
-    <div id="fileResults" hidden style="display:flex;flex-direction:column;gap:16px;">
-      <div class="summary-row">
-        <div class="stat-tile">
-          <span class="num" id="statTotal">0</span>
-          <span class="label">전체 투약 건수</span>
-        </div>
-        <div class="stat-tile">
-          <span class="num warn" id="statMatch">0</span>
-          <span class="label">운전주의 성분 해당</span>
-        </div>
-      </div>
-
-      <div class="table-controls">
-        <label><input type="checkbox" id="onlyMatch"> 해당 항목만 보기</label>
-        <span class="muted" id="fileNameLabel"></span>
-      </div>
-
+      <div class="chip-row" id="chipRow"></div>
       <div class="kind-legend" aria-label="마약류 구분 색상 안내">
         <span class="kind-m"><i></i>마약</span>
         <span class="kind-p"><i></i>향정신성의약품(향정)</span>
         <span class="kind-o"><i></i>그 외</span>
-        <span class="muted">· 제품명을 누르면 사진·용법을 볼 수 있습니다(약품코드로 연결된 항목)</span>
+      </div>
+      <div id="searchResult"></div>
+      <ul class="live-list" id="liveList" hidden></ul>
+      <p class="search-note">목록에 없는 약이나 결과가 없다고 해서 안전을 보장하지는 않아요.</p>
+    </section>
+
+    <div class="file-row-wrap">
+      <button type="button" class="file-row" id="openFile">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+        <span class="file-row-t">
+          <span class="file-row-title">투약이력 엑셀 올리기</span>
+          <span class="file-row-sub">심평원 파일을 한 번에 대조해요</span>
+        </span>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;color:var(--text-muted)"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+    </div>
+  </main>
+
+  <!-- ===== 사진 인식 결과 ===== -->
+  <section id="view-result" class="view" hidden aria-labelledby="result-h">
+    <div class="subbar">
+      <button type="button" class="back" id="resultBack" aria-label="뒤로">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <h2 class="sub-title" id="result-h">인식 결과</h2>
+    </div>
+
+    <div class="photo-card" id="photoCard" hidden>
+      <img id="photoPreview" class="photo-thumb" alt="선택한 사진">
+      <div class="photo-meta">
+        <span class="rot-note" id="photoNote" role="status" hidden></span>
+        <span class="lines-note" id="photoLines"></span>
+      </div>
+    </div>
+
+    <div class="photo-progress" id="photoProgress" hidden>
+      <progress id="photoBar" max="1" value="0"></progress>
+      <span id="photoStatus" role="status"></span>
+    </div>
+    <div id="photoError" class="error-box" role="alert" hidden></div>
+
+    <div class="sum-grid" id="ocrSummary" role="group" aria-label="결과 요약" hidden>
+      <div class="sum-tile kind-m"><span class="sum-label"><i></i>마약</span><span class="sum-num" id="sumM">0</span></div>
+      <div class="sum-tile kind-p"><span class="sum-label"><i></i>향정</span><span class="sum-num" id="sumP">0</span></div>
+      <div class="sum-tile kind-o"><span class="sum-label"><i></i>그 외</span><span class="sum-num" id="sumO">0</span></div>
+    </div>
+
+    <div id="ocrResults" class="ocr-results"></div>
+
+    <details class="text-edit" id="ocrDetails">
+      <summary>인식된 글자 보기·수정</summary>
+      <div class="text-edit-body">
+        <label for="ocrText" class="ocr-label">잘못 읽은 부분은 고치거나, 약 이름을 직접 입력해도 돼요</label>
+        <textarea id="ocrText" rows="5" placeholder="예: 스틸녹스정 10mg  1일 1회  취침 전"></textarea>
+        <div><button type="button" class="primary" id="ocrMatchBtn">대조하기</button></div>
+      </div>
+    </details>
+
+    <p class="result-note">인식되지 않았거나 목록에 없는 약은 표시되지 않아요. 약봉투·처방전 원본과 꼭 확인하세요.</p>
+  </section>
+
+  <!-- ===== 투약이력 파일 ===== -->
+  <section id="view-file" class="view" hidden aria-labelledby="file-check-h">
+    <div class="subbar">
+      <button type="button" class="back" id="fileBack" aria-label="뒤로">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <h2 class="sub-title" id="file-check-h">투약이력 전체 확인</h2>
+    </div>
+    <div class="card">
+      <p class="muted">심평원 <em>'내가 먹는 약! 한눈에'</em>에서 내려받은 투약이력 엑셀을 올리면, 전체 항목을 한 번에 대조합니다.</p>
+
+      <label class="dropzone" id="dropzone">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent)"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <span id="dzText">클릭하거나 파일을 끌어다 놓으세요 <span class="muted">(.xlsx)</span></span>
+        <span class="fname" id="dzFname" hidden></span>
+        <input id="fileInput" type="file" accept=".xlsx,.xls">
+      </label>
+
+      <div class="privacy-note">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span>업로드한 파일은 서버로 전송되지 않고, 이 브라우저 안에서만 처리됩니다. 닫으면 아무것도 남지 않습니다.</span>
       </div>
 
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th>제품명</th><th>성분명</th><th>일치 성분</th><th>상태</th></tr>
-          </thead>
-          <tbody id="resultsBody"></tbody>
-        </table>
+      <div id="fileError" class="error-box" hidden></div>
+
+      <div id="fileResults" hidden style="display:flex;flex-direction:column;gap:16px;">
+        <div class="summary-row">
+          <div class="stat-tile">
+            <span class="num" id="statTotal">0</span>
+            <span class="label">전체 투약 건수</span>
+          </div>
+          <div class="stat-tile">
+            <span class="num warn" id="statMatch">0</span>
+            <span class="label">운전주의 성분 해당</span>
+          </div>
+        </div>
+
+        <div class="table-controls">
+          <label><input type="checkbox" id="onlyMatch"> 해당 항목만 보기</label>
+          <span class="muted" id="fileNameLabel"></span>
+        </div>
+
+        <div class="kind-legend" aria-label="마약류 구분 색상 안내">
+          <span class="kind-m"><i></i>마약</span>
+          <span class="kind-p"><i></i>향정신성의약품(향정)</span>
+          <span class="kind-o"><i></i>그 외</span>
+          <span class="muted">· 제품명을 누르면 사진·용법을 볼 수 있습니다(약품코드로 연결된 항목)</span>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>제품명</th><th>성분명</th><th>일치 성분</th><th>상태</th></tr>
+            </thead>
+            <tbody id="resultsBody"></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </section>
@@ -463,7 +681,12 @@
   </footer>
 
   <dialog class="detail" id="detailDialog" aria-labelledby="detailTitle">
-    <button type="button" class="detail-close" id="detailClose" aria-label="닫기">&times;</button>
+    <div class="sheet-head">
+      <span class="sheet-handle" aria-hidden="true"></span>
+      <button type="button" class="detail-close" id="detailClose" aria-label="닫기">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
+    </div>
     <div class="detail-img" id="detailImg"></div>
     <div class="detail-body">
       <div>
@@ -509,6 +732,18 @@
   </dialog>
 
 </div>
+
+<nav class="tabbar" aria-label="주요 메뉴">
+  <button type="button" id="navPhoto" aria-current="page">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>사진
+  </button>
+  <button type="button" id="navSearch">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>검색
+  </button>
+  <button type="button" id="navFile">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>파일
+  </button>
+</nav>
 
 <script>
 (function(){
@@ -1176,8 +1411,15 @@
   // ---- 사진(처방전·약봉투) 인식 ----
   // 사진은 이 브라우저 안에서만 처리한다. 글자 인식 프로그램(onnxruntime-web)만 CDN에서 내려받는다.
 
-  var photoCamera = document.getElementById("photoCamera");
   var photoPick = document.getElementById("photoPick");
+  var photoCard = document.getElementById("photoCard");
+  var photoLines = document.getElementById("photoLines");
+  var ocrSummary = document.getElementById("ocrSummary");
+  var ocrDetails = document.getElementById("ocrDetails");
+  var sumM = document.getElementById("sumM");
+  var sumP = document.getElementById("sumP");
+  var sumO = document.getElementById("sumO");
+  var hasResult = false;
   var photoProgress = document.getElementById("photoProgress");
   var photoBar = document.getElementById("photoBar");
   var photoStatus = document.getElementById("photoStatus");
@@ -1339,72 +1581,97 @@
     return hits;
   }
 
+  function resMsg(text){
+    ocrSummary.hidden = true;
+    ocrResults.textContent = "";
+    var p = document.createElement("p");
+    p.className = "result-msg";
+    p.textContent = text;
+    ocrResults.appendChild(p);
+  }
+
   function renderRecognition(hits){
     ocrResults.textContent = "";
-    var sum = document.createElement("p");
-    sum.className = "rec-summary";
     if (!hits.length){
-      sum.textContent = "일치하는 항목을 찾지 못했습니다. 글자를 직접 고쳐서 다시 대조해 보세요. 목록에 없다고 해서 안전을 보장하는 것은 아닙니다.";
-      ocrResults.appendChild(sum);
+      ocrSummary.hidden = true;
+      resMsg("일치하는 항목을 찾지 못했어요. 글자를 직접 고쳐서 다시 대조해 보세요. 목록에 없다고 해서 안전을 보장하는 것은 아니에요.");
       return;
     }
-    sum.textContent = "일치 " + hits.length + "건 — ‘유사 일치’는 글자가 조금 달라도 비슷해서 찾은 것이니 약봉투·처방전 원본과 꼭 확인하세요. 인식되지 않았거나 목록에 없는 약은 표시되지 않습니다.";
-    ocrResults.appendChild(sum);
+    var cnt = { m: 0, p: 0, o: 0 };
+    hits.forEach(function(h){ cnt[h.kind === "m" ? "m" : h.kind === "p" ? "p" : "o"]++; });
+    sumM.textContent = cnt.m; sumP.textContent = cnt.p; sumO.textContent = cnt.o;
+    ocrSummary.hidden = false;
 
     var ul = document.createElement("ul");
-    ul.className = "live-list";
+    ul.className = "res-list";
     hits.forEach(function(h){
       var li = document.createElement("li");
-      li.className = "live-item";
-      var info = document.createElement("span");
-      info.className = "info";
-      var tag = h.type === "brand" ? "상품명" : "성분명";
+      li.className = "res-item";
+      var row = document.createElement("button");
+      row.type = "button";
+      row.className = "res-row";
       var title = h.type === "ingredient" && h.eng.length ? h.label + " (" + h.eng.join(", ") + ")" : h.label;
-      var name = document.createElement("span");
-      name.className = "name " + kindClass(h.kind);
-      name.innerHTML = '<span class="src-tag">' + tag + '</span>' + kindTagHtml(h.kind) + escapeHtml(title) +
-        (h.fuzzy ? '<span class="rec-fuzzy">유사 일치</span>' : "");
-      info.appendChild(name);
-
+      var prods = h.type === "brand" ? h.prods.slice().sort(function(a, b){ return (a.c || 0) - (b.c || 0); }) : [];
+      var meta;
       if (h.type === "brand"){
-        var prods = h.prods.slice().sort(function(a, b){ return (a.c || 0) - (b.c || 0); });
-        var sub = document.createElement("div");
-        sub.className = "rec-sub";
-        var addProd = function(box, p){
-          var b = document.createElement("button");
-          b.type = "button";
-          b.className = "linklike " + kindClass(productKind(p));
-          b.textContent = (p.k || p.e) + (p.c ? " (허가취소)" : "");
-          b.addEventListener("click", function(){ openDetail(p); });
-          box.appendChild(b);
-        };
-        prods.slice(0, 4).forEach(function(p){ addProd(sub, p); });
-        if (prods.length > 4){
-          var det = document.createElement("details");
-          var sm = document.createElement("summary"); sm.textContent = "나머지 " + (prods.length - 4) + "건 보기";
-          det.appendChild(sm);
-          prods.slice(4).forEach(function(p){ addProd(det, p); });
-          sub.appendChild(det);
-        }
-        info.appendChild(sub);
+        var first = prods[0] ? (prods[0].k || prods[0].e) : "";
+        meta = first + (prods.length > 1 ? " 외 " + (prods.length - 1) + "건" : "");
       } else {
-        var more = document.createElement("button");
-        more.type = "button";
-        more.className = "linklike";
-        more.textContent = "이 성분의 제품 보기 ›";
-        more.addEventListener("click", function(){
-          quickInput.value = h.eng[0] || h.label;
-          renderLive();
-          quickInput.scrollIntoView({ behavior: "smooth", block: "center" });
-        });
-        var wrap = document.createElement("div"); wrap.className = "rec-sub"; wrap.appendChild(more);
-        info.appendChild(wrap);
+        meta = (h.eng[0] || h.label) + " 성분";
       }
-      li.appendChild(info);
-      var pill = document.createElement("span");
-      pill.className = "status-pill warn";
-      pill.textContent = "해당";
-      li.appendChild(pill);
+      if (h.fuzzy) meta += " — 글자가 조금 달라 비슷해서 찾았어요";
+      row.innerHTML = '<span class="res-text"><span class="res-name ' + kindClass(h.kind) + '">' + kindTagHtml(h.kind) +
+        escapeHtml(title) + (h.fuzzy ? '<span class="rec-fuzzy">유사 일치</span>' : "") + '</span>' +
+        '<span class="res-meta">' + escapeHtml(meta) + '</span></span>' +
+        '<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
+      li.appendChild(row);
+
+      if (h.type === "brand" && prods.length === 1){
+        row.addEventListener("click", function(){ openDetail(prods[0]); });
+      } else {
+        var sub = document.createElement("div");
+        sub.className = "res-sub";
+        sub.hidden = true;
+        if (h.type === "brand"){
+          var addProd = function(box, p){
+            var b = document.createElement("button");
+            b.type = "button";
+            b.className = "linklike " + kindClass(productKind(p));
+            b.textContent = (p.k || p.e) + (p.c ? " (허가취소)" : "");
+            b.addEventListener("click", function(){ openDetail(p); });
+            box.appendChild(b);
+          };
+          prods.slice(0, 4).forEach(function(p){ addProd(sub, p); });
+          if (prods.length > 4){
+            var det = document.createElement("details");
+            var sm = document.createElement("summary"); sm.textContent = "나머지 " + (prods.length - 4) + "건 보기";
+            det.appendChild(sm);
+            prods.slice(4).forEach(function(p){ addProd(det, p); });
+            sub.appendChild(det);
+          }
+        } else {
+          var more = document.createElement("button");
+          more.type = "button";
+          more.className = "linklike";
+          more.textContent = "이 성분의 제품 보기 ›";
+          more.addEventListener("click", function(){
+            quickInput.value = h.eng[0] || h.label;
+            renderLive();
+            showView("home", { keepNav: true, noScroll: true });
+            setNav("search");
+            document.getElementById("searchCard").scrollIntoView({ behavior: "smooth", block: "start" });
+          });
+          sub.appendChild(more);
+        }
+        li.appendChild(sub);
+        row.setAttribute("aria-expanded", "false");
+        row.addEventListener("click", function(){
+          var open = sub.hidden;
+          sub.hidden = !open;
+          row.setAttribute("aria-expanded", open ? "true" : "false");
+          li.classList.toggle("open", open);
+        });
+      }
       ul.appendChild(li);
     });
     ocrResults.appendChild(ul);
@@ -1412,25 +1679,11 @@
 
   function runMatch(){
     var raw = ocrText.value;
-    ocrResults.textContent = "";
-    if (!raw.trim()){
-      var p = document.createElement("p"); p.className = "rec-summary";
-      p.textContent = "사진을 올리거나 약 이름을 입력해 주세요."; ocrResults.appendChild(p);
-      return;
-    }
-    if (mfdsLoadState === "loading"){
-      var w = document.createElement("p"); w.className = "rec-summary";
-      w.textContent = "제품 데이터를 불러오는 중입니다. 잠시 후 다시 눌러 주세요."; ocrResults.appendChild(w);
-      return;
-    }
-    if (mfdsLoadState === "error"){
-      var e = document.createElement("p"); e.className = "rec-summary";
-      e.textContent = "제품 데이터를 불러오지 못해 상품명 대조를 할 수 없습니다. 페이지를 새로 고쳐 주세요."; ocrResults.appendChild(e);
-      return;
-    }
+    if (!raw.trim()){ resMsg("사진을 올리거나 약 이름을 입력해 주세요."); return; }
+    if (mfdsLoadState === "loading"){ resMsg("제품 데이터를 불러오는 중이에요. 잠시 후 다시 눌러 주세요."); return; }
+    if (mfdsLoadState === "error"){ resMsg("제품 데이터를 불러오지 못해 상품명 대조를 할 수 없어요. 페이지를 새로 고쳐 주세요."); return; }
     if (!recIndex) buildRecIndex();
-    var busy = document.createElement("p"); busy.className = "rec-summary"; busy.textContent = "대조하는 중…";
-    ocrResults.appendChild(busy);
+    resMsg("대조하는 중…");
     setTimeout(function(){ renderRecognition(recognize(raw)); }, 30);   // '대조하는 중…'이 먼저 그려지도록
   }
   ocrMatchBtn.addEventListener("click", runMatch);
@@ -1630,13 +1883,18 @@
   async function handlePhoto(file){
     if (!file || ocrBusy) return;
     ocrBusy = true;
+    hasResult = true;
     photoError.hidden = true;
     photoNote.hidden = true;
+    photoLines.textContent = "";
+    ocrSummary.hidden = true;
+    ocrDetails.open = false;
     ocrResults.textContent = "";
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = URL.createObjectURL(file);
     photoPreview.src = previewUrl;
-    photoPreview.hidden = false;
+    photoCard.hidden = false;
+    showView("result");
     setPhotoStatus("사진을 준비하는 중…");
     try {
       var read = await readWithPaddle(file);
@@ -1652,34 +1910,105 @@
           photoPreview.src = previewUrl;
         }
         photoNote.textContent = read.rotated === 180
-          ? "사진이 거꾸로 되어 있어 자동으로 돌려서 읽었습니다."
-          : "사진이 옆으로 누워 있어 자동으로 돌려서 읽었습니다.";
+          ? "사진이 거꾸로 되어 있어 자동으로 돌려서 읽었어요."
+          : "사진이 옆으로 누워 있어 자동으로 돌려서 읽었어요.";
         photoNote.hidden = false;
       }
       ocrText.value = text;
+      var lineCount = text ? text.split(/\r?\n/).filter(function(l){ return l.trim(); }).length : 0;
+      photoLines.textContent = lineCount ? "글자 " + lineCount + "줄 인식" : "";
       if (!text){
-        showPhotoError("글자를 읽지 못했습니다. 글자가 똑바로 서 있는 방향으로, 더 밝고 가까이에서 다시 찍어 보거나 약 이름을 아래에 직접 입력해 주세요.");
+        ocrDetails.open = true;
+        showPhotoError("글자를 읽지 못했어요. 글자가 똑바로 서 있는 방향으로, 더 밝고 가까이에서 다시 찍어 보거나 아래 ‘인식된 글자 보기·수정’ 칸에 약 이름을 직접 입력해 주세요.");
       } else {
         runMatch();
       }
     } catch (err) {
       console.error(err);
+      photoProgress.hidden = true;
+      ocrDetails.open = true;
       if (err && err.code === "unsupported"){
-        showPhotoError("이 브라우저에서는 사진 인식을 쓸 수 없습니다(필요한 기능 WebAssembly SIMD 미지원). Chrome·Edge 91 이상, Firefox 89 이상, Safari·iOS 16.4 이상으로 업데이트하면 쓸 수 있습니다. 지금은 아래 칸에 약 이름을 직접 입력해 대조해 주세요.");
+        showPhotoError("이 브라우저에서는 사진 인식을 쓸 수 없습니다(필요한 기능 WebAssembly SIMD 미지원). Chrome·Edge 91 이상, Firefox 89 이상, Safari·iOS 16.4 이상으로 업데이트하면 쓸 수 있습니다. 지금은 아래 ‘인식된 글자 보기·수정’ 칸에 약 이름을 직접 입력해 대조해 주세요.");
       } else {
-        showPhotoError("사진에서 글자를 읽는 기능을 지금 쓸 수 없습니다(인식 프로그램이나 모델을 불러오지 못했거나, 기기 메모리가 부족하거나, 이 환경에서 막혀 있습니다). 인터넷 연결을 확인하고 다시 시도하거나, 아래 칸에 약 이름을 직접 입력해 대조해 주세요.");
+        showPhotoError("사진에서 글자를 읽는 기능을 지금 쓸 수 없습니다(인식 프로그램이나 모델을 불러오지 못했거나, 기기 메모리가 부족하거나, 이 환경에서 막혀 있습니다). 인터넷 연결을 확인하고 다시 시도하거나, 아래 ‘인식된 글자 보기·수정’ 칸에 약 이름을 직접 입력해 대조해 주세요.");
       }
     } finally {
       ocrBusy = false;
-      photoCamera.value = ""; photoPick.value = "";
+      photoPick.value = "";
     }
   }
 
-  document.getElementById("photoCameraBtn").addEventListener("click", function(){ photoCamera.click(); });
-  document.getElementById("photoPickBtn").addEventListener("click", function(){ photoPick.click(); });
-  [photoCamera, photoPick].forEach(function(inp){
-    inp.addEventListener("change", function(){ if (inp.files && inp.files[0]) handlePhoto(inp.files[0]); });
+  document.getElementById("ctaPhoto").addEventListener("click", function(){
+    if (ocrBusy){ showView("result"); return; }
+    photoPick.click();
   });
+  photoPick.addEventListener("change", function(){
+    if (photoPick.files && photoPick.files[0]) handlePhoto(photoPick.files[0]);
+  });
+
+  // ---- 화면 전환(홈 / 인식 결과 / 투약이력 파일) + 하단 탭 ----
+  var views = { home: document.getElementById("view-home"), result: document.getElementById("view-result"), file: document.getElementById("view-file") };
+  var navBtns = { photo: document.getElementById("navPhoto"), search: document.getElementById("navSearch"), file: document.getElementById("navFile") };
+  var currentView = "home";
+
+  function setNav(which){
+    Object.keys(navBtns).forEach(function(k){
+      if (k === which) navBtns[k].setAttribute("aria-current", "page");
+      else navBtns[k].removeAttribute("aria-current");
+    });
+  }
+  function showView(name, opts){
+    opts = opts || {};
+    if (!views[name]) name = "home";
+    Object.keys(views).forEach(function(k){ views[k].hidden = (k !== name); });
+    var changed = currentView !== name;
+    currentView = name;
+    if (!opts.keepNav) setNav(name === "home" ? "photo" : name === "result" ? "photo" : "file");
+    if (!opts.noPush && changed){
+      try { history.pushState({ view: name }, ""); } catch (e) {}
+    }
+    if (!opts.noScroll) window.scrollTo(0, 0);
+  }
+  try { history.replaceState({ view: "home" }, ""); } catch (e) {}
+  window.addEventListener("popstate", function(e){
+    var v = e.state && e.state.view;
+    showView(v || "home", { noPush: true });
+  });
+
+  function goBack(){
+    var st = null;
+    try { st = history.state; } catch (e) {}
+    if (st && st.view && st.view !== "home" && history.length > 1) history.back();
+    else showView("home", { noPush: true });
+  }
+  document.getElementById("resultBack").addEventListener("click", goBack);
+  document.getElementById("fileBack").addEventListener("click", goBack);
+  document.getElementById("openFile").addEventListener("click", function(){ showView("file"); });
+
+  navBtns.photo.addEventListener("click", function(){
+    if (hasResult) showView("result"); else showView("home");
+  });
+  navBtns.search.addEventListener("click", function(){
+    showView("home", { keepNav: true, noScroll: true });
+    setNav("search");
+    var card = document.getElementById("searchCard");
+    card.scrollIntoView({ behavior: "smooth", block: "start" });
+    quickInput.focus({ preventScroll: true });
+  });
+  navBtns.file.addEventListener("click", function(){ showView("file"); });
+
+  // 접고 펼치는 안내
+  function bindToggle(btnId, boxId, openLabel, closeLabel){
+    var btn = document.getElementById(btnId), box = document.getElementById(boxId);
+    btn.addEventListener("click", function(){
+      var open = box.hidden;
+      box.hidden = !open;
+      btn.textContent = open ? closeLabel : openLabel;
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  }
+  bindToggle("introMore", "introDetail", "자세히", "접기");
+  bindToggle("noticeMore", "noticeFull", "전체 안내", "접기");
 
 })();
 </script>
