@@ -463,7 +463,8 @@
   .res-meta{font-size:0.8rem;font-weight:400;color:var(--text-muted);}
   .res-row .chev{flex:none;color:var(--text-muted);transition:transform .15s ease;}
   .res-item.open .chev{transform:rotate(90deg);}
-  .res-sub{display:flex;flex-direction:column;gap:6px;padding:0 14px 12px;}
+  .res-sub{display:flex;flex-direction:column;gap:8px;padding:2px 14px 14px;}
+  .res-row:focus-visible{outline-offset:-3px;}
   .res-sub .linklike{font-size:0.86rem;}
   .res-sub details summary{cursor:pointer;font-size:0.8rem;color:var(--text-muted);}
 
@@ -1473,13 +1474,18 @@
         var e = stemEng[stems[0]] || (stemEng[stems[0]] = {}); e[p.r[0]] = 1;
       }
     });
-    var coreMap = {}, stemProducts = {};
+    var coreMap = {}, ownMap = {}, stemProducts = {};
     parsed.forEach(function(x){
       x.stems.forEach(function(st){ if (stemEng[st]) (stemProducts[st] = stemProducts[st] || []).push(x.p); });
-      var ownName = x.stems.some(function(st){ return st.length >= 3 && x.key.indexOf(st) !== -1; });
-      if (!ownName && x.key.length >= 3){
+      var ownStem = "";
+      x.stems.forEach(function(st){ if (st.length >= 3 && x.key.indexOf(st) !== -1 && st.length > ownStem.length) ownStem = st; });
+      if (!ownStem && x.key.length >= 3){
         var c = coreMap[x.key] || (coreMap[x.key] = { key: x.key, label: x.main, prods: [] });
         c.prods.push(x.p);
+      } else if (ownStem && normText(ownStem) !== x.key){
+        // '삼진디아제팜정'처럼 회사명 등이 붙은 성분명 제품: 글자가 정확히 같을 때만 그 제품을 바로 보여준다(유사 일치는 제외).
+        var o = ownMap[x.key] || (ownMap[x.key] = { key: x.key, label: x.main, prods: [] });
+        o.prods.push(x.p);
       }
     });
     var stems = Object.keys(stemEng).filter(function(st){ return st.length >= 3; }).map(function(st){
@@ -1487,7 +1493,11 @@
       var ik = ingKind[eng[0]];
       return { key: normText(st), label: st, eng: eng, prods: stemProducts[st] || [], kind: ik ? ik.kind : "" };
     });
-    recIndex = { cores: Object.keys(coreMap).map(function(k){ return coreMap[k]; }), stems: stems };
+    recIndex = {
+      cores: Object.keys(coreMap).map(function(k){ return coreMap[k]; }),
+      own: Object.keys(ownMap).map(function(k){ return ownMap[k]; }),
+      stems: stems
+    };
   }
 
   // 글자 사이를 얼마나 고치면 key 가 text 안에 나오는지(최소 편집 횟수). 사진 인식 오류를 감안한 유사 일치용.
@@ -1538,6 +1548,7 @@
 
     // (1) 정확 일치
     recIndex.cores.forEach(function(c){ if (text.indexOf(c.key) !== -1) add(brandHit(c, false)); });
+    recIndex.own.forEach(function(c){ if (text.indexOf(c.key) !== -1) add(brandHit(c, false)); });
     recIndex.stems.forEach(function(s){ if (text.indexOf(s.key) !== -1) add(stemHit(s, false)); });
     english.forEach(function(x){ if (text.indexOf(x.key) !== -1) add(engHit(x, false)); });
     // 더 긴 정확 일치 안에 들어 있는 짧은 일치는 버린다(예: '트라마돌' 속 '라마돌')
@@ -1641,12 +1652,12 @@
             b.addEventListener("click", function(){ openDetail(p); });
             box.appendChild(b);
           };
-          prods.slice(0, 4).forEach(function(p){ addProd(sub, p); });
-          if (prods.length > 4){
+          prods.slice(0, 6).forEach(function(p){ addProd(sub, p); });
+          if (prods.length > 6){
             var det = document.createElement("details");
-            var sm = document.createElement("summary"); sm.textContent = "나머지 " + (prods.length - 4) + "건 보기";
+            var sm = document.createElement("summary"); sm.textContent = "나머지 " + (prods.length - 6) + "건 보기";
             det.appendChild(sm);
-            prods.slice(4).forEach(function(p){ addProd(det, p); });
+            prods.slice(6).forEach(function(p){ addProd(det, p); });
             sub.appendChild(det);
           }
         } else {
@@ -1664,7 +1675,11 @@
           sub.appendChild(more);
         }
         li.appendChild(sub);
-        row.setAttribute("aria-expanded", "false");
+        // 정확히 일치한 상품명은 제품 목록을 처음부터 펼쳐 두어, 바로 눌러서 설명을 볼 수 있게 한다.
+        var startOpen = h.type === "brand" && !h.fuzzy && prods.length <= 6;
+        sub.hidden = !startOpen;
+        li.classList.toggle("open", startOpen);
+        row.setAttribute("aria-expanded", startOpen ? "true" : "false");
         row.addEventListener("click", function(){
           var open = sub.hidden;
           sub.hidden = !open;
