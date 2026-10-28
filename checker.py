@@ -12,6 +12,8 @@
 """
 
 import argparse
+import json
+import os
 import re
 import sys
 import pandas as pd
@@ -73,7 +75,8 @@ def load_nfs_list(path: str) -> set:
 
 def load_medication_history(path: str) -> pd.DataFrame:
     """심평원 투약이력 엑셀 로드. 첫 행이 헤더."""
-    df = pd.read_excel(path, header=0)
+    # 약품코드는 숫자처럼 보여도 식별자라서 문자열로 읽는다(앞자리 0 보존, 12345.0 방지)
+    df = pd.read_excel(path, header=0, dtype={"약품코드": str})
     required_cols = ["제품명", "성분명"]
     for col in required_cols:
         if col not in df.columns:
@@ -83,11 +86,55 @@ def load_medication_history(path: str) -> pd.DataFrame:
     return df
 
 
-def check_medications(history_df: pd.DataFrame, nfs_set: set) -> pd.DataFrame:
-    """투약이력의 각 행에 대해 국과수 리스트와 매칭 여부를 표시"""
+# 식약처 제품 스냅샷(웹앱과 같은 파일): 운전주의 성분이 든 제품 + 약품코드(EDI)
+DEFAULT_PRODUCTS_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "web", "ingredient_products.json"
+)
+KIND_LABEL = {"m": "마약", "p": "향정", "o": "한외마약"}
+
+
+def normalize_code(value) -> str:
+    """약품코드를 비교 가능한 문자열로: 공백 제거, 엑셀이 붙인 '.0' 제거. 비어 있으면 ''."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return ""
+    s = str(value).strip()
+    if re.fullmatch(r"\d+\.0+", s):
+        s = s.split(".")[0]
+    return s
+
+
+def load_product_index(path: str = None) -> dict:
+    """약품코드(EDI) -> 식약처 제품 dict. 파일이 없거나 깨져 있으면 {} (성분명 비교만 동작)."""
+    path = path or DEFAULT_PRODUCTS_PATH
+    try:
+        with open(path, encoding="utf-8") as f:
+            products = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    index = {}
+    for p in products:
+        for code in str(p.get("d") or "").split(","):
+            code = code.strip()
+            if code:
+                index[code] = p
+    return index
+
+
+def check_medications(history_df: pd.DataFrame, nfs_set: set, edi_index: dict = None) -> pd.DataFrame:
+    """투약이력의 각 행에 대해 국과수 리스트와 매칭 여부를 표시.
+
+    성분명 비교에 더해, 약품코드가 식약처 제품(edi_index)과 연결되면 그 제품의 전체 성분으로도 판정한다.
+    심평원 '성분명' 칸은 복합제의 일부 성분만 적는 경우가 있어서 성분명만으로는 놓치는 약이 생긴다.
+    """
+    edi_index = edi_index or {}
+    codes = history_df["약품코드"] if "약품코드" in history_df.columns else [""] * len(history_df)
+
     matched_flags = []
     matched_names = []
-    for ingredient_cell in history_df["성분명"]:
+    kinds = []
+    linked_products = []
+    bases = []
+    for ingredient_cell, code in zip(history_df["성분명"], codes):
         found_terms = []
         for part in split_ingredients(ingredient_cell):
             norm = normalize(part)
@@ -98,12 +145,26 @@ def check_medications(history_df: pd.DataFrame, nfs_set: set) -> pd.DataFrame:
                 if norm == target or target in norm or norm in target:
                     found_terms.append(part.strip())
                     break
-        matched_flags.append(bool(found_terms))
-        matched_names.append(", ".join(sorted(set(found_terms))) if found_terms else "")
+
+        product = edi_index.get(normalize_code(code))
+        names = sorted(set(found_terms))
+        if product:
+            seen = {normalize(n) for n in names}
+            names += [r for r in product.get("r", []) if normalize(r) not in seen]
+
+        by_name, by_code = bool(found_terms), bool(product)
+        matched_flags.append(by_name or by_code)
+        matched_names.append(", ".join(names))
+        kinds.append(KIND_LABEL.get(product.get("n"), "") if product else "")
+        linked_products.append(product.get("k", "") if product else "")
+        bases.append("성분명+약품코드" if by_name and by_code else "성분명" if by_name else "약품코드" if by_code else "")
 
     result = history_df.copy()
     result["운전주의약물_해당여부"] = ["해당" if f else "" for f in matched_flags]
     result["일치성분"] = matched_names
+    result["마약류구분"] = kinds
+    result["식약처_연결제품"] = linked_products
+    result["판정근거"] = bases
     return result
 
 
@@ -125,9 +186,10 @@ def lookup_ingredient_via_mfds(product_name: str, kdrug_client) -> list:
     return split_ingredients(ing_clean)
 
 
-def search_once(query: str, history_df: pd.DataFrame, nfs_set: set, kdrug_client=None) -> str:
+def search_once(query: str, history_df: pd.DataFrame, nfs_set: set, kdrug_client=None, edi_index: dict = None) -> str:
     """환자가 성분명 또는 제품명으로 검색했을 때 결과 문자열 반환"""
     q = query.strip()
+    edi_index = edi_index or {}
 
     # 1) 투약이력의 제품명에서 찾아 성분명으로 변환
     product_matches = history_df[history_df["제품명"].astype(str).str.contains(
@@ -135,11 +197,22 @@ def search_once(query: str, history_df: pd.DataFrame, nfs_set: set, kdrug_client
 
     candidate_ingredients = set()
     source = ""
+    code_added = False
     if not product_matches.empty:
         source = "history"
         for cell in product_matches["성분명"]:
             for part in split_ingredients(cell):
                 candidate_ingredients.add(part)
+        # 약품코드로 식약처 제품과 연결되면 그 제품의 전체 위험 성분도 후보에 넣는다(복합제 보완)
+        if "약품코드" in product_matches.columns:
+            have = {normalize(c) for c in candidate_ingredients}
+            for code in product_matches["약품코드"]:
+                product = edi_index.get(normalize_code(code))
+                for r in (product or {}).get("r", []):
+                    if normalize(r) not in have:
+                        candidate_ingredients.add(r)
+                        have.add(normalize(r))
+                        code_added = True
     else:
         # 2) 식약처 공공데이터(kdrug-client)로 제품명 -> 성분명 조회 시도
         mfds_ingredients = lookup_ingredient_via_mfds(q, kdrug_client)
@@ -152,6 +225,8 @@ def search_once(query: str, history_df: pd.DataFrame, nfs_set: set, kdrug_client
             candidate_ingredients.add(q)
 
     lines = [f"'{q}' 검색 결과"]
+    if code_added:
+        lines.append(" (투약이력의 성분명 칸에 없는 성분을, 약품코드로 연결한 식약처 제품 정보에서 추가로 확인했습니다.)")
     if source == "mfds":
         lines.append(" (본인 투약이력엔 없는 제품이라 식약처 공공데이터에서 성분을 조회했습니다.)")
     elif source == "raw":
@@ -179,10 +254,21 @@ def main():
     parser.add_argument("nfs_list_path", help="국과수 약물운전 성분 리스트 엑셀 경로")
     parser.add_argument("--out", default="결과.xlsx", help="결과 저장 경로 (기본: 결과.xlsx)")
     parser.add_argument("--search", action="store_true", help="대화형 검색 모드로 실행")
+    parser.add_argument("--products", default=None,
+                        help="식약처 제품 스냅샷 JSON 경로 (기본: web/ingredient_products.json). 약품코드 연결에 사용")
     args = parser.parse_args()
 
     nfs_set = load_nfs_list(args.nfs_list_path)
     history_df = load_medication_history(args.history_path)
+
+    edi_index = load_product_index(args.products)
+    if not edi_index:
+        print("식약처 제품 스냅샷을 불러오지 못해 약품코드 연결 없이 성분명만 비교합니다. "
+              "(복합제는 놓칠 수 있음; web/ingredient_products.json 확인 또는 --products 지정)")
+    elif "약품코드" not in history_df.columns:
+        print("투약이력에 '약품코드' 컬럼이 없어 성분명만 비교합니다. (복합제는 놓칠 수 있음)")
+    else:
+        print(f"약품코드 연결: 식약처 제품 {len(set(id(p) for p in edi_index.values())):,}건 / 코드 {len(edi_index):,}개 사용")
 
     if args.search:
         kdrug_client = None
@@ -203,13 +289,16 @@ def main():
                 break
             if not q:
                 continue
-            print(search_once(q, history_df, nfs_set, kdrug_client=kdrug_client))
+            print(search_once(q, history_df, nfs_set, kdrug_client=kdrug_client, edi_index=edi_index))
         return
 
-    result = check_medications(history_df, nfs_set)
+    result = check_medications(history_df, nfs_set, edi_index)
     result.to_excel(args.out, index=False)
     n_matched = (result["운전주의약물_해당여부"] == "해당").sum()
     print(f"총 {len(result)}건 중 {n_matched}건이 국과수 리스트와 일치합니다.")
+    n_code_only = (result["판정근거"] == "약품코드").sum()
+    if n_code_only:
+        print(f"  └ 이 중 {n_code_only}건은 성분명 칸으로는 안 잡히고 약품코드 연결로 추가 확인된 건입니다.")
     print(f"결과 파일 저장: {args.out}")
 
 
