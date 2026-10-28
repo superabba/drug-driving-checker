@@ -465,6 +465,9 @@
   .res-item.open .chev{transform:rotate(90deg);}
   .res-sub{display:flex;flex-direction:column;gap:8px;padding:2px 14px 14px;}
   .res-row:focus-visible{outline-offset:-3px;}
+  .res-others{border-top:1px solid var(--border);}
+  .res-others summary{cursor:pointer;padding:10px 14px;font-size:0.8rem;color:var(--text-muted);min-height:40px;}
+  .res-others .res-sub{padding-top:0;}
   .res-sub .linklike{font-size:0.86rem;}
   .res-sub details summary{cursor:pointer;font-size:0.8rem;color:var(--text-muted);}
 
@@ -1532,6 +1535,58 @@
     return prods.reduce(function(k, p){ return rank(productKind(p)) > rank(k) ? productKind(p) : k; }, "");
   }
 
+  // 처방전에 상품명 뒤에 용량이 적혀 있으면(예: 삼진디아제팜정 5mg) 같은 용량의 제품만 골라 준다.
+  // 용량을 못 읽었거나 일치하는 제품이 없으면 고르지 않고 전부 보여준다. 고른 경우에도 나머지는 `others`로 남겨 둔다.
+  var STRENGTH_UNIT = "(밀리그램|밀리그람|마이크로그램|mg|mcg|μg|µg|ug|그램|g)";
+  var TEXT_STRENGTH_RE = new RegExp("^([^0-9.]{0,4})(\\d+(?:\\.\\d+)?)" + STRENGTH_UNIT + "(?![a-z])");
+  var NAME_STRENGTH_RE = new RegExp("((?:\\d+(?:\\.\\d+)?/)*\\d+(?:\\.\\d+)?)\\s*" + STRENGTH_UNIT + "(?![a-z])", "g");
+  function unitToMg(u){
+    if (u === "mg" || u === "밀리그램" || u === "밀리그람") return 1;
+    if (u === "g" || u === "그램") return 1000;
+    return 0.001;   // 마이크로그램 계열
+  }
+  function strengthLabel(num, u){
+    return num + (unitToMg(u) === 1 ? "mg" : unitToMg(u) === 1000 ? "g" : "μg");
+  }
+  function productStrengths(p){
+    var s = String(p.k || "").normalize("NFKC").toLowerCase(), out = [], m;
+    NAME_STRENGTH_RE.lastIndex = 0;
+    while ((m = NAME_STRENGTH_RE.exec(s))){
+      m[1].split("/").forEach(function(n){ out.push(parseFloat(n) * unitToMg(m[2])); });
+    }
+    return out;
+  }
+  function pickByStrength(h, rawLines){
+    if (h.fuzzy || h.type !== "brand" || h.prods.length < 2) return;
+    var found = [];   // 처방전에서 상품명 바로 뒤에 적힌 용량들 {mg, label, form}
+    rawLines.forEach(function(line){
+      var from = 0, idx;
+      while ((idx = line.indexOf(h.key, from)) !== -1){
+        var m = TEXT_STRENGTH_RE.exec(line.slice(idx + h.key.length, idx + h.key.length + 24));
+        if (m) found.push({ mg: parseFloat(m[2]) * unitToMg(m[3]), label: strengthLabel(m[2], m[3]), form: m[1] });
+        from = idx + h.key.length;
+      }
+    });
+    if (!found.length) return;
+    var matched = h.prods.filter(function(p){
+      var ps = productStrengths(p);
+      return found.some(function(f){ return ps.some(function(v){ return Math.abs(v - f.mg) < 1e-9; }); });
+    });
+    if (!matched.length) return;
+    // 제형(정/주 등)이 같이 적혀 있으면 제형도 맞춰 본다
+    var byForm = matched.filter(function(p){
+      var full = normText(String(p.k || "").split("(")[0].replace(/\d.*$/, "").trim());
+      var suffix = full.slice(h.key.length);
+      return found.some(function(f){ return !f.form || !suffix || f.form.indexOf(suffix) === 0 || suffix.indexOf(f.form) === 0; });
+    });
+    if (byForm.length) matched = byForm;
+    if (matched.length === h.prods.length) return;
+    h.others = h.prods.filter(function(p){ return matched.indexOf(p) === -1; });
+    h.prods = matched;
+    h.picked = found[0].label;
+    h.kind = prodsKind(matched);
+  }
+
   // 대조 순서: (1) 정확 일치 → (2) 정확히 일치한 글자는 가린 뒤 글자 일부가 다른 유사 일치(5글자 이상)
   //            → (3) 3~4글자 이름은 단어 단위로 1글자 차이까지 유사 일치.
   // 정확히 일치한 글자를 가리는 이유: '타이레놀콜드에스'가 맞았는데 비슷한 이름의 다른 제품이 따라붙는 것을 막기 위해서다.
@@ -1586,6 +1641,11 @@
       recIndex.stems.forEach(function(s){ if (s.key.length <= 4 && !seen["ingredient:" + s.label] && fuzzyWord(s.key)) add(stemHit(s, true)); });
     }
 
+    var rawLines = raw.split(/\r?\n/).map(function(l){
+      return l.normalize("NFKC").toLowerCase().replace(/[^0-9a-zㄱ-ㆎ가-힣.μµ]/g, "");
+    });
+    hits.forEach(function(h){ pickByStrength(h, rawLines); });
+
     hits.sort(function(a, b){
       return (rank(b.kind) - rank(a.kind)) || ((a.fuzzy ? 1 : 0) - (b.fuzzy ? 1 : 0)) || (a.type < b.type ? -1 : 1);
     });
@@ -1627,6 +1687,7 @@
       if (h.type === "brand"){
         var first = prods[0] ? (prods[0].k || prods[0].e) : "";
         meta = first + (prods.length > 1 ? " 외 " + (prods.length - 1) + "건" : "");
+        if (h.picked) meta += " — 처방전의 " + h.picked + " 용량으로 골랐어요";
       } else {
         meta = (h.eng[0] || h.label) + " 성분";
       }
@@ -1686,6 +1747,25 @@
           row.setAttribute("aria-expanded", open ? "true" : "false");
           li.classList.toggle("open", open);
         });
+      }
+      if (h.others && h.others.length){
+        var oth = document.createElement("details");
+        oth.className = "res-others";
+        var osm = document.createElement("summary");
+        osm.textContent = "다른 용량·제형 " + h.others.length + "건 보기";
+        oth.appendChild(osm);
+        var obox = document.createElement("div");
+        obox.className = "res-sub";
+        h.others.slice().sort(function(a, b){ return (a.c || 0) - (b.c || 0); }).forEach(function(p){
+          var b = document.createElement("button");
+          b.type = "button";
+          b.className = "linklike " + kindClass(productKind(p));
+          b.textContent = (p.k || p.e) + (p.c ? " (허가취소)" : "");
+          b.addEventListener("click", function(){ openDetail(p); });
+          obox.appendChild(b);
+        });
+        oth.appendChild(obox);
+        li.appendChild(oth);
       }
       ul.appendChild(li);
     });
