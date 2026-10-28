@@ -1,0 +1,11 @@
+.env
+*.xlsx
+개인투약이력*
+build_cache
+__pycache__
+checker.py
+build_ingredient_map.py
+requirements.txt
+README.md
+CLAUDE.md
+.claude
