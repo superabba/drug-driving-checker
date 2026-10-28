@@ -237,6 +237,7 @@
     font-size:0.86rem;line-height:1.6;color:var(--accent-strong);background:var(--accent-soft);
     border-radius:8px;padding:8px 12px;margin-top:4px;
   }
+  .photo-note{font-size:0.84rem;margin:0;}
   .photo-actions{display:flex;gap:10px;flex-wrap:wrap;}
   .photo-progress{display:flex;align-items:center;gap:10px;font-size:0.86rem;color:var(--text-muted);flex-wrap:wrap;}
   .photo-progress progress{width:min(240px,100%);height:10px;accent-color:var(--accent);}
@@ -369,7 +370,7 @@
     <div class="card-head">
       <h2 id="photo-h">처방전·약봉투 사진으로 확인</h2>
       <p class="muted">약 이름이 보이는 사진을 올리면 글자를 읽어 목록과 대조합니다. 글자가 크게 나오도록 가까이에서 평평하게, 밝은 곳에서 찍어 주세요.</p>
-      <p class="photo-tip"><b>글자가 똑바로 서 있는 정방향</b>으로 찍어 주세요. 옆으로 눕거나 거꾸로 된 사진은 잘 읽히지 않습니다.</p>
+      <p class="photo-tip">사진이 옆으로 눕거나 거꾸로 찍혀도 <b>자동으로 방향을 맞춰서</b> 읽습니다. 다만 <b>글자가 똑바로 서 있는 정방향</b>으로 찍으면 가장 정확합니다.</p>
     </div>
 
     <div class="photo-actions">
@@ -389,6 +390,7 @@
       <span id="photoStatus"></span>
     </div>
     <img id="photoPreview" class="photo-preview" alt="선택한 사진" hidden>
+    <p class="muted photo-note" id="photoNote" hidden></p>
     <div id="photoError" class="error-box" hidden></div>
 
     <div class="ocr-edit">
@@ -1180,6 +1182,7 @@
   var photoBar = document.getElementById("photoBar");
   var photoStatus = document.getElementById("photoStatus");
   var photoPreview = document.getElementById("photoPreview");
+  var photoNote = document.getElementById("photoNote");
   var photoError = document.getElementById("photoError");
   var ocrText = document.getElementById("ocrText");
   var ocrMatchBtn = document.getElementById("ocrMatchBtn");
@@ -1536,26 +1539,87 @@
     return paddleLoading;
   }
 
+  // 이 브라우저가 WebAssembly SIMD(인식 프로그램에 필요)를 지원하는지 확인한다. (Chrome/Edge 91+, Firefox 89+, Safari·iOS 16.4+)
+  var WASM_SIMD_TEST = new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]);
+  function wasmSimdSupported(){
+    try { return typeof WebAssembly === "object" && WebAssembly.validate(WASM_SIMD_TEST); } catch (e) { return false; }
+  }
+
+  // 사진을 시계 방향으로 deg(0/90/180/270)도 돌린 새 캔버스. maxLong 이 있으면 긴 변을 그 길이로 줄인다.
+  function rotateCanvas(cv, deg, maxLong){
+    var scale = maxLong ? Math.min(1, maxLong / Math.max(cv.width, cv.height)) : 1;
+    var w = Math.max(1, Math.round(cv.width * scale)), h = Math.max(1, Math.round(cv.height * scale));
+    var swap = deg === 90 || deg === 270;
+    var out = document.createElement("canvas");
+    out.width = swap ? h : w; out.height = swap ? w : h;
+    var ctx = out.getContext("2d", { willReadFrequently: true });
+    ctx.translate(out.width / 2, out.height / 2);
+    ctx.rotate(deg * Math.PI / 180);
+    ctx.drawImage(cv, -w / 2, -h / 2, w, h);
+    return out;
+  }
+  function canvasPixels(cv){
+    var px = cv.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height);
+    return { data: new Uint8Array(px.data.buffer), width: cv.width, height: cv.height };
+  }
+
+  // 글자가 바로 서 있는 방향일수록 '또렷하게(신뢰도 높게) 읽힌 글자 수'가 크다는 점을 이용한 점수.
+  function readabilityScore(results){
+    var s = 0;
+    results.forEach(function(r){
+      var n = (r.text.match(/[가-힣A-Za-z0-9]/g) || []).length;
+      s += n * r.confidence * r.confidence;
+    });
+    return s;
+  }
+  var GOOD_ENOUGH_SCORE = 30;   // 이만큼 읽히면 방향이 맞다고 보고 더 시험하지 않는다.
+
+  // 작은 해상도로 0/90/180/270도를 시험해 가장 잘 읽히는 방향을 고른다. 확실하지 않으면 0(그대로).
+  async function detectOrientation(service, cv){
+    async function probe(deg){
+      var r = await service.recognize(canvasPixels(rotateCanvas(cv, deg, 960)), { detection: { maxSideLength: 960 } });
+      return readabilityScore(r);
+    }
+    var s0 = await probe(0);
+    if (s0 >= GOOD_ENOUGH_SCORE) return 0;
+    setPhotoStatus("사진 방향을 확인하는 중…");
+    var best = 0, bestScore = s0;
+    var others = [90, 270, 180];
+    for (var i = 0; i < others.length; i++){
+      var sc = await probe(others[i]);
+      if (sc > bestScore){ best = others[i]; bestScore = sc; }
+    }
+    return bestScore > s0 * 1.5 + 5 ? best : 0;
+  }
+
+  // 반환: { text, rotated(0/90/180/270), canvas(읽은 방향의 사진) }
   async function readWithPaddle(file){
+    if (!wasmSimdSupported()){
+      var unsupported = new Error("wasm simd unsupported");
+      unsupported.code = "unsupported";
+      throw unsupported;
+    }
     var service = await loadPaddle();
-    setPhotoStatus("글자를 읽는 중…");
+    setPhotoStatus("사진을 준비하는 중…");
     // 색 보정 없이 원본 색을 쓰고(이 모델은 컬러 입력 기준), 너무 큰 사진만 긴 변 2000px로 줄인다.
     var cv = await fileToCanvas(file, function(w, h){ var long = Math.max(w, h); return long > 2000 ? 2000 / long : 1; });
-    var px = cv.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height);
-    var result = await service.recognize(
-      { data: new Uint8Array(px.data.buffer), width: cv.width, height: cv.height },
-      { onProgress: function(e){
-          if (e.type === "det" && e.stage === "infer") setPhotoStatus("글자 위치를 찾는 중…");
-          if (e.type === "rec" && e.progress && e.progress.total) setPhotoStatus("글자를 읽는 중… " + e.progress.current + "/" + e.progress.total, e.progress.current / e.progress.total);
-        } }
-    );
-    return service.processRecognition(result).text.trim();
+    var deg = await detectOrientation(service, cv);
+    if (deg) cv = rotateCanvas(cv, deg, 0);
+    setPhotoStatus("글자를 읽는 중…");
+    var result = await service.recognize(canvasPixels(cv), {
+      onProgress: function(e){
+        if (e.type === "det" && e.stage === "infer") setPhotoStatus("글자 위치를 찾는 중…");
+        if (e.type === "rec" && e.progress && e.progress.total) setPhotoStatus("글자를 읽는 중… " + e.progress.current + "/" + e.progress.total, e.progress.current / e.progress.total);
+      }
+    });
+    return { text: service.processRecognition(result).text.trim(), rotated: deg, canvas: cv };
   }
 
   async function handlePhoto(file){
     if (!file || ocrBusy) return;
     ocrBusy = true;
     photoError.hidden = true;
+    photoNote.hidden = true;
     ocrResults.textContent = "";
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = URL.createObjectURL(file);
@@ -1563,8 +1627,23 @@
     photoPreview.hidden = false;
     setPhotoStatus("사진을 준비하는 중…");
     try {
-      var text = await readWithPaddle(file);
+      var read = await readWithPaddle(file);
+      var text = read.text;
       photoProgress.hidden = true;
+      if (read.rotated){
+        // 방향을 맞춘 사진으로 미리보기를 바꿔서 어떻게 읽었는지 보여준다.
+        var shown = rotateCanvas(read.canvas, 0, 900);
+        var blob = await new Promise(function(res){ shown.toBlob(res, "image/jpeg", 0.8); });
+        if (blob){
+          URL.revokeObjectURL(previewUrl);
+          previewUrl = URL.createObjectURL(blob);
+          photoPreview.src = previewUrl;
+        }
+        photoNote.textContent = read.rotated === 180
+          ? "사진이 거꾸로 되어 있어 자동으로 돌려서 읽었습니다."
+          : "사진이 옆으로 누워 있어 자동으로 돌려서 읽었습니다.";
+        photoNote.hidden = false;
+      }
       ocrText.value = text;
       if (!text){
         showPhotoError("글자를 읽지 못했습니다. 글자가 똑바로 서 있는 방향으로, 더 밝고 가까이에서 다시 찍어 보거나 약 이름을 아래에 직접 입력해 주세요.");
@@ -1573,7 +1652,11 @@
       }
     } catch (err) {
       console.error(err);
-      showPhotoError("사진에서 글자를 읽는 기능을 지금 쓸 수 없습니다(인식 프로그램이나 모델을 불러오지 못했거나, 이 환경에서 막혀 있습니다). 인터넷 연결을 확인하고 다시 시도하거나, 아래 칸에 약 이름을 직접 입력해 대조해 주세요.");
+      if (err && err.code === "unsupported"){
+        showPhotoError("이 브라우저에서는 사진 인식을 쓸 수 없습니다(필요한 기능 WebAssembly SIMD 미지원). Chrome·Edge 91 이상, Firefox 89 이상, Safari·iOS 16.4 이상으로 업데이트하면 쓸 수 있습니다. 지금은 아래 칸에 약 이름을 직접 입력해 대조해 주세요.");
+      } else {
+        showPhotoError("사진에서 글자를 읽는 기능을 지금 쓸 수 없습니다(인식 프로그램이나 모델을 불러오지 못했거나, 기기 메모리가 부족하거나, 이 환경에서 막혀 있습니다). 인터넷 연결을 확인하고 다시 시도하거나, 아래 칸에 약 이름을 직접 입력해 대조해 주세요.");
+      }
     } finally {
       ocrBusy = false;
       photoCamera.value = ""; photoPick.value = "";
