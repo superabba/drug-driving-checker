@@ -1603,15 +1603,27 @@
     setPhotoStatus("사진을 준비하는 중…");
     // 색 보정 없이 원본 색을 쓰고(이 모델은 컬러 입력 기준), 너무 큰 사진만 긴 변 2000px로 줄인다.
     var cv = await fileToCanvas(file, function(w, h){ var long = Math.max(w, h); return long > 2000 ? 2000 / long : 1; });
-    var deg = await detectOrientation(service, cv);
+    // 방향 확인은 추가 작업이라, 메모리 부족 등으로 실패해도 읽기 자체는 계속한다(회전 없이 그대로).
+    var deg = 0;
+    try { deg = await detectOrientation(service, cv); }
+    catch (e) { console.warn("방향 확인에 실패해 사진을 그대로 읽습니다", e); }
     if (deg) cv = rotateCanvas(cv, deg, 0);
     setPhotoStatus("글자를 읽는 중…");
-    var result = await service.recognize(canvasPixels(cv), {
-      onProgress: function(e){
-        if (e.type === "det" && e.stage === "infer") setPhotoStatus("글자 위치를 찾는 중…");
-        if (e.type === "rec" && e.progress && e.progress.total) setPhotoStatus("글자를 읽는 중… " + e.progress.current + "/" + e.progress.total, e.progress.current / e.progress.total);
-      }
-    });
+    var result;
+    try {
+      result = await service.recognize(canvasPixels(cv), {
+        onProgress: function(e){
+          if (e.type === "det" && e.stage === "infer") setPhotoStatus("글자 위치를 찾는 중…");
+          if (e.type === "rec" && e.progress && e.progress.total) setPhotoStatus("글자를 읽는 중… " + e.progress.current + "/" + e.progress.total, e.progress.current / e.progress.total);
+        }
+      });
+    } catch (e) {
+      // 메모리가 부족한 기기: 사진을 더 작게 줄여서 한 번 더 시도한다.
+      console.warn("읽기에 실패해 사진을 줄여서 다시 시도합니다", e);
+      setPhotoStatus("메모리가 부족해 사진을 줄여서 다시 읽는 중…");
+      cv = rotateCanvas(cv, 0, 1200);
+      result = await service.recognize(canvasPixels(cv), { detection: { maxSideLength: 960 } });
+    }
     return { text: service.processRecognition(result).text.trim(), rotated: deg, canvas: cv };
   }
 
