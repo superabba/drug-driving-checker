@@ -241,8 +241,6 @@
   .photo-progress{display:flex;align-items:center;gap:10px;font-size:0.86rem;color:var(--text-muted);flex-wrap:wrap;}
   .photo-progress progress{width:min(240px,100%);height:10px;accent-color:var(--accent);}
   .photo-preview{max-width:100%;max-height:220px;object-fit:contain;border-radius:10px;border:1px solid var(--border);align-self:flex-start;}
-  .engine-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:0.84rem;color:var(--text-muted);}
-  .engine-row select{background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:6px 10px;font-family:inherit;font-size:0.84rem;}
   .ocr-edit{display:flex;flex-direction:column;gap:8px;}
   .ocr-label{font-size:0.82rem;color:var(--text-muted);}
   textarea{
@@ -379,14 +377,6 @@
       <button type="button" class="ghost" id="photoPickBtn">사진 선택</button>
       <input type="file" id="photoCamera" accept="image/*" capture="environment" class="visually-hidden" tabindex="-1">
       <input type="file" id="photoPick" accept="image/*" class="visually-hidden" tabindex="-1">
-    </div>
-    <div class="engine-row">
-      <label for="ocrEngine">인식 방식</label>
-      <select id="ocrEngine">
-        <option value="paddle">PP-OCRv5 (기본, 더 정확)</option>
-        <option value="tesseract">Tesseract (가벼움)</option>
-      </select>
-      <span class="muted" id="ocrEngineNote"></span>
     </div>
 
     <div class="privacy-note">
@@ -1182,9 +1172,7 @@
   onlyMatch.addEventListener("change", renderTable);
 
   // ---- 사진(처방전·약봉투) 인식 ----
-  // 사진은 이 브라우저 안에서만 처리한다. OCR 엔진(Tesseract.js)과 한글 데이터만 CDN에서 내려받는다.
-  var TESSERACT_SRC = "https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js";
-  var OCR_LANG_PATH = "https://cdn.jsdelivr.net/npm/@tesseract.js-data/kor@1.0.0/4.0.0_best_int";
+  // 사진은 이 브라우저 안에서만 처리한다. 글자 인식 프로그램(onnxruntime-web)만 CDN에서 내려받는다.
 
   var photoCamera = document.getElementById("photoCamera");
   var photoPick = document.getElementById("photoPick");
@@ -1197,7 +1185,6 @@
   var ocrMatchBtn = document.getElementById("ocrMatchBtn");
   var ocrResults = document.getElementById("ocrResults");
   var ocrBusy = false;
-  var ocrWorker = null;
   var previewUrl = "";
 
   // 글자 비교용 정규화: 한글·영문·숫자만 남기고 소문자로
@@ -1447,7 +1434,7 @@
   ocrText.addEventListener("keydown", function(e){ if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) runMatch(); });
 
   // ---- 사진 → 글자 ----
-  // 기본 엔진은 PP-OCRv5(탐지+한글 인식, onnxruntime-web). 실패하면 Tesseract.js 로 자동 전환한다.
+  // PP-OCRv5(글자 위치 탐지 + 한글 인식, onnxruntime-web)로 읽는다.
   var ORT_VERSION = "1.22.0";
   var ORT_BASE = "https://cdn.jsdelivr.net/npm/onnxruntime-web@" + ORT_VERSION + "/dist/";
   var PADDLEOCR_SRC = "https://cdn.jsdelivr.net/npm/paddleocr@1.1.1/dist/index.mjs";
@@ -1455,9 +1442,7 @@
     { url: "models/ppocrv5_mobile_det.onnx", bytes: 4826518 },
     { url: "models/ppocrv5_korean_mobile_rec.onnx", bytes: 13401252 }
   ];
-  var paddleService = null, paddleLoading = null, lastPhotoFile = null;
-  var ocrEngineSel = document.getElementById("ocrEngine");
-  var ocrEngineNote = document.getElementById("ocrEngineNote");
+  var paddleService = null, paddleLoading = null;
 
   function setPhotoStatus(msg, progress){
     photoProgress.hidden = false;
@@ -1496,61 +1481,6 @@
       im.onerror = function(){ URL.revokeObjectURL(url); reject(new Error("image decode failed")); };
       im.src = url;
     });
-  }
-
-  // Tesseract용: 크기를 맞추고 흑백·명암 확장
-  function preprocessForTesseract(file){
-    return fileToCanvas(file, function(w, h){
-      var long = Math.max(w, h);
-      return long > 2200 ? 2200 / long : (long < 1500 ? Math.min(2.5, 1500 / long) : 1);
-    }).then(function(cv){
-      var w = cv.width, h = cv.height, ctx = cv.getContext("2d", { willReadFrequently: true });
-      var img = ctx.getImageData(0, 0, w, h), d = img.data, hist = new Array(256).fill(0), i;
-      for (i = 0; i < d.length; i += 4){
-        var g = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0;
-        d[i] = g; hist[g]++;
-      }
-      var total = w * h, lo = 0, hi = 255, acc = 0;
-      for (i = 0; i < 256; i++){ acc += hist[i]; if (acc >= total * 0.02){ lo = i; break; } }
-      acc = 0;
-      for (i = 255; i >= 0; i--){ acc += hist[i]; if (acc >= total * 0.02){ hi = i; break; } }
-      var span = Math.max(1, hi - lo);
-      for (i = 0; i < d.length; i += 4){
-        var v = Math.max(0, Math.min(255, ((d[i] - lo) * 255 / span) | 0));
-        d[i] = d[i + 1] = d[i + 2] = v;
-      }
-      ctx.putImageData(img, 0, 0);
-      return cv;
-    });
-  }
-
-  function getWorker(){
-    if (ocrWorker) return Promise.resolve(ocrWorker);
-    setPhotoStatus("글자 인식 프로그램을 내려받는 중…(처음 한 번만, 수 초~1분)");
-    var ready = window.Tesseract ? Promise.resolve() : loadScript(TESSERACT_SRC);
-    return ready.then(function(){
-      return Tesseract.createWorker("kor", 1, {
-        langPath: OCR_LANG_PATH,
-        logger: function(m){
-          var st = m.status || "";
-          if (/loading tesseract core|initializing tesseract/.test(st)) setPhotoStatus("글자 인식 프로그램을 준비하는 중…", m.progress);
-          else if (/loading language/.test(st)) setPhotoStatus("한글 인식 데이터를 내려받는 중…", m.progress);
-          else if (/initializing api/.test(st)) setPhotoStatus("준비하는 중…");
-          else if (/recognizing/.test(st)) setPhotoStatus("글자를 읽는 중… " + Math.round(m.progress * 100) + "%", m.progress);
-        }
-      });
-    }).then(function(wk){
-      return wk.setParameters({ preserve_interword_spaces: "1" }).then(function(){ ocrWorker = wk; return wk; });
-    });
-  }
-
-  function readWithTesseract(file){
-    return preprocessForTesseract(file).then(function(canvas){
-      return getWorker().then(function(wk){
-        setPhotoStatus("글자를 읽는 중…", 0);
-        return wk.recognize(canvas);
-      });
-    }).then(function(res){ return (res.data.text || "").trim(); });
   }
 
   // 진행률이 보이도록 스트림으로 내려받는다.
@@ -1625,42 +1555,25 @@
   async function handlePhoto(file){
     if (!file || ocrBusy) return;
     ocrBusy = true;
-    lastPhotoFile = file;
     photoError.hidden = true;
-    ocrEngineNote.textContent = "";
     ocrResults.textContent = "";
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = URL.createObjectURL(file);
     photoPreview.src = previewUrl;
     photoPreview.hidden = false;
     setPhotoStatus("사진을 준비하는 중…");
-
-    var wanted = ocrEngineSel.value, used = wanted, text = "";
     try {
-      if (wanted === "paddle"){
-        try {
-          text = await readWithPaddle(file);
-        } catch (e) {
-          console.error(e);
-          used = "tesseract";
-          setPhotoStatus("고성능 인식을 쓸 수 없어 기본 방식으로 다시 시도합니다…");
-          text = await readWithTesseract(file);
-          ocrEngineNote.textContent = "고성능 인식(PP-OCRv5)을 불러오지 못해 Tesseract로 읽었습니다.";
-        }
-      } else {
-        text = await readWithTesseract(file);
-      }
+      var text = await readWithPaddle(file);
       photoProgress.hidden = true;
       ocrText.value = text;
-      if (!ocrEngineNote.textContent) ocrEngineNote.textContent = "인식 방식: " + (used === "paddle" ? "PP-OCRv5" : "Tesseract");
       if (!text){
-        showPhotoError("글자를 읽지 못했습니다. 더 밝고 가까이에서 다시 찍어 보거나, 약 이름을 아래에 직접 입력해 주세요.");
+        showPhotoError("글자를 읽지 못했습니다. 글자가 똑바로 서 있는 방향으로, 더 밝고 가까이에서 다시 찍어 보거나 약 이름을 아래에 직접 입력해 주세요.");
       } else {
         runMatch();
       }
     } catch (err) {
       console.error(err);
-      showPhotoError("사진에서 글자를 읽는 기능을 지금 쓸 수 없습니다(인식 프로그램을 불러오지 못했거나 이 환경에서 막혀 있습니다). 아래 칸에 약 이름을 직접 입력해 대조할 수 있습니다.");
+      showPhotoError("사진에서 글자를 읽는 기능을 지금 쓸 수 없습니다(인식 프로그램이나 모델을 불러오지 못했거나, 이 환경에서 막혀 있습니다). 인터넷 연결을 확인하고 다시 시도하거나, 아래 칸에 약 이름을 직접 입력해 대조해 주세요.");
     } finally {
       ocrBusy = false;
       photoCamera.value = ""; photoPick.value = "";
@@ -1672,8 +1585,6 @@
   [photoCamera, photoPick].forEach(function(inp){
     inp.addEventListener("change", function(){ if (inp.files && inp.files[0]) handlePhoto(inp.files[0]); });
   });
-  // 인식 방식을 바꾸면 방금 올린 사진을 새 방식으로 다시 읽는다(방식 비교용).
-  ocrEngineSel.addEventListener("change", function(){ if (lastPhotoFile && !ocrBusy) handlePhoto(lastPhotoFile); });
 
 })();
 </script>

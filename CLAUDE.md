@@ -244,15 +244,17 @@ Hydrochloride 중 Dextromethorphan이 국과수 리스트와 매칭되어 "해�
 - **공개 전 해결해야 할 것**: ① `duid.xlsx`(운전주의 성분 목록) 출처·재배포 권리(여전히 미확인, 목록 135종이 `web/index.html`에 그대로 들어 있어 공개되면 재배포가 됨)
   ② 제품 사진을 식약처(nedrug) 서버에서 직접 불러오므로 사용자가 많으면 그쪽 트래픽 사용 — 문제 시 사진 캐시/프록시 고려 ③ 스냅샷 데이터 정기 갱신
   (`build_ingredient_map.py`, 약 10분, API 키 필요 → 월 1회 GitHub Actions 자동화 후보) ④ Vercel Hobby(무료)는 비상업 용도 조건 확인 ⑤ 개인정보 처리방침/이용 고지 문구 점검.
-- **OCR 엔진: PP-OCRv5가 기본, Tesseract는 대체(2026-10-28 적용)**. 사용자가 배포본을 휴대폰으로 써 보고 "인식률이 좋지 않다"고 알려줘서 교체함(그때까지는 Tesseract만 있었음 —
+- **OCR 엔진: PP-OCRv5만 사용(2026-10-28 적용, 같은 날 사용자 요청으로 Tesseract 완전 제거 — 아래 UI/폴백 설명 중 'Tesseract' 관련 내용은 폐기됨)**. 사용자가 배포본을 휴대폰으로 써 보고 "인식률이 좋지 않다"고 알려줘서 교체함(그때까지는 Tesseract만 있었음 —
   PP-OCRv5는 "실제 사진으로 비교 후 교체" 제안만 한 상태였고, 사용자가 이미 적용된 걸로 오해하고 있었음).
   - **구성**: 탐지 `PP-OCRv5_mobile_det`(PaddlePaddle 공식 ONNX, 4.8MB) + 한글 인식 `korean_PP-OCRv5_mobile_rec`(monkt/paddleocr-onnx의 `languages/korean`, 13.4MB, 사전 11,945자),
     모두 Apache-2.0 → **`web/models/`에 직접 호스팅**(+`NOTICE.txt`, `vercel.json`에서 `/models/*`는 1년 immutable 캐시). 실행은 `onnxruntime-web@1.22.0`(jsdelivr, wasm 11MB) +
     npm `paddleocr@1.1.1`(MIT, jsdelivr ESM을 `import()`; OpenCV 불필요, 탐지 박스는 연결요소의 축 정렬 사각형 → 기울기가 큰 글줄/원근 왜곡엔 약함).
     **사전 배열은 `["", ...dict.txt 줄, " "]`**(0=CTC 블랭크, 마지막=공백; 인식 모델 출력 11,947 = 사전 11,945 + 2로 검증). 모델 입력/출력 이름은 `x`/`fetch_name_0`.
     탐지 `maxSideLength` 1280, `textPixelThreshold` 0.3, 사진은 원색 그대로(색 보정 안 함) 긴 변 2000px로만 축소. 첫 사용 시 약 30MB(모델 17.4MB + wasm) 내려받음, 진행률 표시.
-  - **UI**: 사진 카드에 "인식 방식" 선택(PP-OCRv5 기본 / Tesseract). 방식을 바꾸면 **같은 사진을 새 방식으로 다시 읽음**(휴대폰 A/B 비교용). PP-OCRv5 로딩/실행이 실패하면
-    **자동으로 Tesseract로 전환**하고 "…Tesseract로 읽었습니다" 안내. 사진은 `<img>`로 읽어 휴대폰 EXIF 회전이 자동 반영되게 함(`createImageBitmap` 대신).
+  - **UI(현재)**: "인식 방식" 선택·Tesseract 폴백은 **삭제**(사용자 지시: PP-OCRv5만). PP-OCRv5 로딩/실행이 실패하면 "지금 쓸 수 없습니다… 직접 입력해 대조해 주세요" 오류 안내만 띄우고
+    인식 글자 칸에 직접 입력해 대조할 수 있음(재시도 가능, 검증함). 사진은 `<img>`로 읽어 휴대폰 EXIF 회전이 자동 반영되게 함(`createImageBitmap` 대신). 사진 카드에 "글자가 똑바로 서 있는 정방향으로
+    찍어 달라"는 안내 박스가 있음(옆으로 눕거나 거꾸로 된 사진은 못 읽음 — 자동 회전 보정은 아직 없음, 필요하면 `monkt/paddleocr-onnx`의 `preprocessing/textline-orientation`·`doc-orientation` 검토).
+    검색창에는 지우기(×) 버튼(입력이 있을 때만, Esc도 지움).
   - **측정(가상 처방전, 같은 이미지로 비교; 5개 약 이름 중 인식된 수)**: 깨끗 Tesseract 5/5 vs PP 5/5 · 작은 글씨 **1/5 vs 5/5** · 휴대폰 흉내(기울임 3.5°·흐림·그림자·잡음) **1/5(글자 깨짐) vs 5/5**
     · 극단적 열화 1/5 vs 0/5(둘 다 실패). 속도(데스크톱) PP 1.2~1.8초 vs Tesseract 2.6~16초. PP는 `mg`·숫자도 정확. A4 전체 크기(2250×3000, 28px 글씨) 5/5, 탐지 해상도 960~2000 모두 동일.
     **여전히 진짜 휴대폰 사진으로는 미검증** — 사용자가 휴대폰에서 직접 비교해 보고 결과를 알려주기로 함(다음 개선 근거).

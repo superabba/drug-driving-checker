@@ -15,4 +15,3 @@ ppocrv5_korean_mobile_rec.onnx, ppocrv5_korean_dict.txt
 Loaded from a CDN at run time (not stored in this repository):
   onnxruntime-web (MIT)  https://www.npmjs.com/package/onnxruntime-web
   paddleocr npm package (MIT, x3zvawq)  https://www.npmjs.com/package/paddleocr
-  tesseract.js (Apache-2.0) and Korean traineddata (fallback engine)  https://github.com/naptha/tesseract.js
