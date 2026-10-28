@@ -1,0 +1,18 @@
+Third-party models and libraries used for in-browser text recognition
+
+ppocrv5_mobile_det.onnx
+  PP-OCRv5 mobile text detection model, ONNX export.
+  Source: https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx
+  Copyright (c) PaddlePaddle Authors. Licensed under the Apache License, Version 2.0.
+
+ppocrv5_korean_mobile_rec.onnx, ppocrv5_korean_dict.txt
+  PP-OCRv5 Korean mobile text recognition model and character dictionary, ONNX export.
+  Source: https://huggingface.co/monkt/paddleocr-onnx (languages/korean)
+  Original model: https://huggingface.co/PaddlePaddle/korean_PP-OCRv5_mobile_rec
+  Copyright (c) PaddlePaddle Authors. Licensed under the Apache License, Version 2.0.
+  http://www.apache.org/licenses/LICENSE-2.0
+
+Loaded from a CDN at run time (not stored in this repository):
+  onnxruntime-web (MIT)  https://www.npmjs.com/package/onnxruntime-web
+  paddleocr npm package (MIT, x3zvawq)  https://www.npmjs.com/package/paddleocr
+  tesseract.js (Apache-2.0) and Korean traineddata (fallback engine)  https://github.com/naptha/tesseract.js

@@ -229,6 +229,8 @@
   .photo-progress{display:flex;align-items:center;gap:10px;font-size:0.86rem;color:var(--text-muted);flex-wrap:wrap;}
   .photo-progress progress{width:min(240px,100%);height:10px;accent-color:var(--accent);}
   .photo-preview{max-width:100%;max-height:220px;object-fit:contain;border-radius:10px;border:1px solid var(--border);align-self:flex-start;}
+  .engine-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:0.84rem;color:var(--text-muted);}
+  .engine-row select{background:var(--surface-2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:6px 10px;font-family:inherit;font-size:0.84rem;}
   .ocr-edit{display:flex;flex-direction:column;gap:8px;}
   .ocr-label{font-size:0.82rem;color:var(--text-muted);}
   textarea{
@@ -362,10 +364,18 @@
       <input type="file" id="photoCamera" accept="image/*" capture="environment" class="visually-hidden" tabindex="-1">
       <input type="file" id="photoPick" accept="image/*" class="visually-hidden" tabindex="-1">
     </div>
+    <div class="engine-row">
+      <label for="ocrEngine">인식 방식</label>
+      <select id="ocrEngine">
+        <option value="paddle">PP-OCRv5 (기본, 더 정확)</option>
+        <option value="tesseract">Tesseract (가벼움)</option>
+      </select>
+      <span class="muted" id="ocrEngineNote"></span>
+    </div>
 
     <div class="privacy-note">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-      <span>사진은 서버로 전송되지 않고 이 기기의 브라우저 안에서만 처리됩니다. 글자 인식 프로그램과 한글 데이터(약 6MB)만 처음 한 번 내려받습니다.</span>
+      <span>사진은 서버로 전송되지 않고 이 기기의 브라우저 안에서만 처리됩니다. 글자 인식 프로그램과 모델(약 30MB, 와이파이 권장)만 처음 한 번 내려받고, 이후에는 저장되어 빠릅니다.</span>
     </div>
 
     <div class="photo-progress" id="photoProgress" hidden>
@@ -1408,6 +1418,18 @@
   ocrText.addEventListener("keydown", function(e){ if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) runMatch(); });
 
   // ---- 사진 → 글자 ----
+  // 기본 엔진은 PP-OCRv5(탐지+한글 인식, onnxruntime-web). 실패하면 Tesseract.js 로 자동 전환한다.
+  var ORT_VERSION = "1.22.0";
+  var ORT_BASE = "https://cdn.jsdelivr.net/npm/onnxruntime-web@" + ORT_VERSION + "/dist/";
+  var PADDLEOCR_SRC = "https://cdn.jsdelivr.net/npm/paddleocr@1.1.1/dist/index.mjs";
+  var PADDLE_MODELS = [
+    { url: "models/ppocrv5_mobile_det.onnx", bytes: 4826518 },
+    { url: "models/ppocrv5_korean_mobile_rec.onnx", bytes: 13401252 }
+  ];
+  var paddleService = null, paddleLoading = null, lastPhotoFile = null;
+  var ocrEngineSel = document.getElementById("ocrEngine");
+  var ocrEngineNote = document.getElementById("ocrEngineNote");
+
   function setPhotoStatus(msg, progress){
     photoProgress.hidden = false;
     photoStatus.textContent = msg;
@@ -1426,18 +1448,34 @@
     });
   }
 
-  // 큰 사진은 줄이고 작은 사진은 키운 뒤, 흑백으로 바꾸고 명암을 늘려 글자가 또렷하게 만든다.
-  function preprocessImage(file){
-    return createImageBitmap(file).then(function(bmp){
-      var long = Math.max(bmp.width, bmp.height);
-      var scale = long > 2200 ? 2200 / long : (long < 1500 ? Math.min(2.5, 1500 / long) : 1);
-      var w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
-      var cv = document.createElement("canvas");
-      cv.width = w; cv.height = h;
-      var ctx = cv.getContext("2d", { willReadFrequently: true });
-      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
-      ctx.drawImage(bmp, 0, 0, w, h);
-      if (bmp.close) bmp.close();
+  // 사진 파일을 캔버스에 그린다. <img>로 읽으면 휴대폰 사진의 회전 정보(EXIF)가 브라우저에서 자동으로 반영된다.
+  // scaleFor(w, h) 가 돌려주는 배율로 크기를 조정한다.
+  function fileToCanvas(file, scaleFor){
+    return new Promise(function(resolve, reject){
+      var url = URL.createObjectURL(file), im = new Image();
+      im.onload = function(){
+        var w0 = im.naturalWidth, h0 = im.naturalHeight, s = scaleFor(w0, h0);
+        var w = Math.max(1, Math.round(w0 * s)), h = Math.max(1, Math.round(h0 * s));
+        var cv = document.createElement("canvas");
+        cv.width = w; cv.height = h;
+        var ctx = cv.getContext("2d", { willReadFrequently: true });
+        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(im, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        resolve(cv);
+      };
+      im.onerror = function(){ URL.revokeObjectURL(url); reject(new Error("image decode failed")); };
+      im.src = url;
+    });
+  }
+
+  // Tesseract용: 크기를 맞추고 흑백·명암 확장
+  function preprocessForTesseract(file){
+    return fileToCanvas(file, function(w, h){
+      var long = Math.max(w, h);
+      return long > 2200 ? 2200 / long : (long < 1500 ? Math.min(2.5, 1500 / long) : 1);
+    }).then(function(cv){
+      var w = cv.width, h = cv.height, ctx = cv.getContext("2d", { willReadFrequently: true });
       var img = ctx.getImageData(0, 0, w, h), d = img.data, hist = new Array(256).fill(0), i;
       for (i = 0; i < d.length; i += 4){
         var g = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000 | 0;
@@ -1477,10 +1515,90 @@
     });
   }
 
-  function handlePhoto(file){
+  function readWithTesseract(file){
+    return preprocessForTesseract(file).then(function(canvas){
+      return getWorker().then(function(wk){
+        setPhotoStatus("글자를 읽는 중…", 0);
+        return wk.recognize(canvas);
+      });
+    }).then(function(res){ return (res.data.text || "").trim(); });
+  }
+
+  // 진행률이 보이도록 스트림으로 내려받는다.
+  async function fetchBuffer(url, onBytes){
+    var res = await fetch(url);
+    if (!res.ok) throw new Error("HTTP " + res.status + " " + url);
+    if (!res.body || !res.body.getReader){
+      var whole = await res.arrayBuffer();
+      onBytes(whole.byteLength);
+      return whole;
+    }
+    var reader = res.body.getReader(), chunks = [], len = 0;
+    for (;;){
+      var r = await reader.read();
+      if (r.done) break;
+      chunks.push(r.value); len += r.value.length; onBytes(r.value.length);
+    }
+    var out = new Uint8Array(len), off = 0;
+    chunks.forEach(function(c){ out.set(c, off); off += c.length; });
+    return out.buffer;
+  }
+
+  function loadPaddle(){
+    if (paddleService) return Promise.resolve(paddleService);
+    if (paddleLoading) return paddleLoading;
+    paddleLoading = (async function(){
+      setPhotoStatus("글자 인식 프로그램을 내려받는 중…(처음 한 번만, 수 초~1분)");
+      if (!window.ort) await loadScript(ORT_BASE + "ort.min.js");
+      window.ort.env.wasm.wasmPaths = ORT_BASE;
+      window.ort.env.wasm.numThreads = 1;   // 교차 출처 격리를 쓰지 않으므로 단일 스레드(제품 사진 로딩을 막지 않기 위함)
+      var mod = await import(PADDLEOCR_SRC);
+      var total = PADDLE_MODELS.reduce(function(s, m){ return s + m.bytes; }, 0), loaded = 0;
+      var bufs = [];
+      for (var i = 0; i < PADDLE_MODELS.length; i++){
+        bufs.push(await fetchBuffer(PADDLE_MODELS[i].url, function(n){
+          loaded += n;
+          setPhotoStatus("인식 모델을 내려받는 중… " + (loaded / 1048576).toFixed(1) + " / " + (total / 1048576).toFixed(1) + "MB", loaded / total);
+        }));
+      }
+      var dictText = await (await fetch("models/ppocrv5_korean_dict.txt")).text();
+      var chars = dictText.split("\n");
+      if (chars[chars.length - 1] === "") chars.pop();
+      setPhotoStatus("인식 엔진을 준비하는 중…(처음 한 번만, 수 초)");
+      paddleService = await mod.PaddleOcrService.createInstance({
+        ort: window.ort,
+        detection: { modelBuffer: bufs[0], maxSideLength: 1280, textPixelThreshold: 0.3, minimumAreaThreshold: 20 },
+        // 인식 모델의 출력 순서: [CTC 블랭크] + 사전 + [공백]
+        recognition: { modelBuffer: bufs[1], charactersDictionary: [""].concat(chars, [" "]), imageHeight: 48 }
+      });
+      return paddleService;
+    })();
+    paddleLoading.catch(function(){ paddleLoading = null; });
+    return paddleLoading;
+  }
+
+  async function readWithPaddle(file){
+    var service = await loadPaddle();
+    setPhotoStatus("글자를 읽는 중…");
+    // 색 보정 없이 원본 색을 쓰고(이 모델은 컬러 입력 기준), 너무 큰 사진만 긴 변 2000px로 줄인다.
+    var cv = await fileToCanvas(file, function(w, h){ var long = Math.max(w, h); return long > 2000 ? 2000 / long : 1; });
+    var px = cv.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height);
+    var result = await service.recognize(
+      { data: new Uint8Array(px.data.buffer), width: cv.width, height: cv.height },
+      { onProgress: function(e){
+          if (e.type === "det" && e.stage === "infer") setPhotoStatus("글자 위치를 찾는 중…");
+          if (e.type === "rec" && e.progress && e.progress.total) setPhotoStatus("글자를 읽는 중… " + e.progress.current + "/" + e.progress.total, e.progress.current / e.progress.total);
+        } }
+    );
+    return service.processRecognition(result).text.trim();
+  }
+
+  async function handlePhoto(file){
     if (!file || ocrBusy) return;
     ocrBusy = true;
+    lastPhotoFile = file;
     photoError.hidden = true;
+    ocrEngineNote.textContent = "";
     ocrResults.textContent = "";
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = URL.createObjectURL(file);
@@ -1488,26 +1606,36 @@
     photoPreview.hidden = false;
     setPhotoStatus("사진을 준비하는 중…");
 
-    preprocessImage(file).then(function(canvas){
-      return getWorker().then(function(wk){
-        setPhotoStatus("글자를 읽는 중…", 0);
-        return wk.recognize(canvas);
-      });
-    }).then(function(res){
-      photoProgress.hidden = true;
-      ocrText.value = (res.data.text || "").trim();
-      if (!ocrText.value){
-        showPhotoError("글자를 읽지 못했습니다. 더 밝고 가까이에서 다시 찍어 보거나, 약 이름을 아래에 직접 입력해 주세요.");
-        return;
+    var wanted = ocrEngineSel.value, used = wanted, text = "";
+    try {
+      if (wanted === "paddle"){
+        try {
+          text = await readWithPaddle(file);
+        } catch (e) {
+          console.error(e);
+          used = "tesseract";
+          setPhotoStatus("고성능 인식을 쓸 수 없어 기본 방식으로 다시 시도합니다…");
+          text = await readWithTesseract(file);
+          ocrEngineNote.textContent = "고성능 인식(PP-OCRv5)을 불러오지 못해 Tesseract로 읽었습니다.";
+        }
+      } else {
+        text = await readWithTesseract(file);
       }
-      runMatch();
-    }).catch(function(err){
+      photoProgress.hidden = true;
+      ocrText.value = text;
+      if (!ocrEngineNote.textContent) ocrEngineNote.textContent = "인식 방식: " + (used === "paddle" ? "PP-OCRv5" : "Tesseract");
+      if (!text){
+        showPhotoError("글자를 읽지 못했습니다. 더 밝고 가까이에서 다시 찍어 보거나, 약 이름을 아래에 직접 입력해 주세요.");
+      } else {
+        runMatch();
+      }
+    } catch (err) {
       console.error(err);
       showPhotoError("사진에서 글자를 읽는 기능을 지금 쓸 수 없습니다(인식 프로그램을 불러오지 못했거나 이 환경에서 막혀 있습니다). 아래 칸에 약 이름을 직접 입력해 대조할 수 있습니다.");
-    }).then(function(){
+    } finally {
       ocrBusy = false;
       photoCamera.value = ""; photoPick.value = "";
-    });
+    }
   }
 
   document.getElementById("photoCameraBtn").addEventListener("click", function(){ photoCamera.click(); });
@@ -1515,6 +1643,8 @@
   [photoCamera, photoPick].forEach(function(inp){
     inp.addEventListener("change", function(){ if (inp.files && inp.files[0]) handlePhoto(inp.files[0]); });
   });
+  // 인식 방식을 바꾸면 방금 올린 사진을 새 방식으로 다시 읽는다(방식 비교용).
+  ocrEngineSel.addEventListener("change", function(){ if (lastPhotoFile && !ocrBusy) handlePhoto(lastPhotoFile); });
 
 })();
 </script>

@@ -244,10 +244,31 @@ Hydrochloride 중 Dextromethorphan이 국과수 리스트와 매칭되어 "해�
 - **공개 전 해결해야 할 것**: ① `duid.xlsx`(운전주의 성분 목록) 출처·재배포 권리(여전히 미확인, 목록 135종이 `web/index.html`에 그대로 들어 있어 공개되면 재배포가 됨)
   ② 제품 사진을 식약처(nedrug) 서버에서 직접 불러오므로 사용자가 많으면 그쪽 트래픽 사용 — 문제 시 사진 캐시/프록시 고려 ③ 스냅샷 데이터 정기 갱신
   (`build_ingredient_map.py`, 약 10분, API 키 필요 → 월 1회 GitHub Actions 자동화 후보) ④ Vercel Hobby(무료)는 비상업 용도 조건 확인 ⑤ 개인정보 처리방침/이용 고지 문구 점검.
-- **OCR 개선 계획(대기 중)**: 현재 Tesseract.js `kor`. 후보 1순위는 **PP-OCRv5 한글 ONNX**(`monkt/paddleocr-onnx`: `languages/korean/rec.onnx` 13MB + `dict.txt`,
-  탐지 `detection/v3/det.onnx` 2.3MB 또는 `v5` 84MB, Apache-2.0, 저장소 표기 정확도 88.0%) + `onnxruntime-web`(npm `ffocr`가 브라우저용 PP-OCRv5 래퍼, 한글 포함 여부 미확인).
-  **실제 처방전·약봉투 사진(개인정보 가린 것) 몇 장으로 Tesseract와 A/B 비교**한 뒤 확실히 나으면 기본 엔진으로 교체, Tesseract는 대체로 유지. 사진은 사용자에게 요청해야 함.
-  서버가 필요한 대형 VLM(PaddleOCR-VL, Qwen-VL, KLOCR)은 위 결정 때문에 제외.
+- **OCR 엔진: PP-OCRv5가 기본, Tesseract는 대체(2026-10-28 적용)**. 사용자가 배포본을 휴대폰으로 써 보고 "인식률이 좋지 않다"고 알려줘서 교체함(그때까지는 Tesseract만 있었음 —
+  PP-OCRv5는 "실제 사진으로 비교 후 교체" 제안만 한 상태였고, 사용자가 이미 적용된 걸로 오해하고 있었음).
+  - **구성**: 탐지 `PP-OCRv5_mobile_det`(PaddlePaddle 공식 ONNX, 4.8MB) + 한글 인식 `korean_PP-OCRv5_mobile_rec`(monkt/paddleocr-onnx의 `languages/korean`, 13.4MB, 사전 11,945자),
+    모두 Apache-2.0 → **`web/models/`에 직접 호스팅**(+`NOTICE.txt`, `vercel.json`에서 `/models/*`는 1년 immutable 캐시). 실행은 `onnxruntime-web@1.22.0`(jsdelivr, wasm 11MB) +
+    npm `paddleocr@1.1.1`(MIT, jsdelivr ESM을 `import()`; OpenCV 불필요, 탐지 박스는 연결요소의 축 정렬 사각형 → 기울기가 큰 글줄/원근 왜곡엔 약함).
+    **사전 배열은 `["", ...dict.txt 줄, " "]`**(0=CTC 블랭크, 마지막=공백; 인식 모델 출력 11,947 = 사전 11,945 + 2로 검증). 모델 입력/출력 이름은 `x`/`fetch_name_0`.
+    탐지 `maxSideLength` 1280, `textPixelThreshold` 0.3, 사진은 원색 그대로(색 보정 안 함) 긴 변 2000px로만 축소. 첫 사용 시 약 30MB(모델 17.4MB + wasm) 내려받음, 진행률 표시.
+  - **UI**: 사진 카드에 "인식 방식" 선택(PP-OCRv5 기본 / Tesseract). 방식을 바꾸면 **같은 사진을 새 방식으로 다시 읽음**(휴대폰 A/B 비교용). PP-OCRv5 로딩/실행이 실패하면
+    **자동으로 Tesseract로 전환**하고 "…Tesseract로 읽었습니다" 안내. 사진은 `<img>`로 읽어 휴대폰 EXIF 회전이 자동 반영되게 함(`createImageBitmap` 대신).
+  - **측정(가상 처방전, 같은 이미지로 비교; 5개 약 이름 중 인식된 수)**: 깨끗 Tesseract 5/5 vs PP 5/5 · 작은 글씨 **1/5 vs 5/5** · 휴대폰 흉내(기울임 3.5°·흐림·그림자·잡음) **1/5(글자 깨짐) vs 5/5**
+    · 극단적 열화 1/5 vs 0/5(둘 다 실패). 속도(데스크톱) PP 1.2~1.8초 vs Tesseract 2.6~16초. PP는 `mg`·숫자도 정확. A4 전체 크기(2250×3000, 28px 글씨) 5/5, 탐지 해상도 960~2000 모두 동일.
+    **여전히 진짜 휴대폰 사진으로는 미검증** — 사용자가 휴대폰에서 직접 비교해 보고 결과를 알려주기로 함(다음 개선 근거).
+  - **알려진 한계**: 3글자 상품명은 유사 일치를 안 하므로 `트리돌→트리들` 같은 한 글자 오인식은 놓침(사용자가 인식 글자를 고치면 됨). 원근 왜곡·반사·심한 흐림은 못 다룸(`PaddleOCR` 공식 문서 보정 모델 `UVDoc`
+    31MB, 글줄 방향 모델 등은 `monkt/paddleocr-onnx`의 `preprocessing/`에 있음 — 필요하면 검토). 서버가 필요한 대형 VLM(PaddleOCR-VL, Qwen-VL, KLOCR)은 서버 처리 금지 결정 때문에 제외.
+  - Artifact 미리보기는 이 엔진으로 갱신하지 않음(CSP로 CDN/모델 로딩이 막혀 어차피 OCR 불가, 모델 18MB를 올릴 이유도 없음).
+- **배포 완료(2026-10-28)**: https://drug-driving-checker-web.vercel.app/ — GitHub 비공개 저장소 `superabba/drug-driving-checker`(main)를 Vercel에 연결.
+  설정: Vercel 팀 `nfs`(Hobby = 개인 계정, 무료), 프로젝트명 `drug-driving-checker-web`, **Root Directory = `web`**, Application Preset = Other,
+  빌드 명령 없음, **환경변수 없음(넣지 말 것 — 특히 `KDRUG_API_KEY`)**. `main`에 푸시하면 자동 재배포됨(데이터 JSON 갱신도 푸시로 반영).
+  배포본 검증(같은 날): 페이지·JSON 200, `X-Robots-Tag: noindex, nofollow`·보안 헤더·재검증 캐시 헤더 적용, 새 데이터 형식(`ik`, `h`) 서빙,
+  페이지 내 "국과수/NFS" 0건, 실제 브라우저에서 검색→상세(사진 로딩 포함)→탭→주의사항→**가상 처방전 사진 OCR(CDN 엔진 로딩 포함, 약 4초)** 모두 정상.
+  **주의**: 저장소는 비공개지만 **배포 사이트는 주소를 아는 누구나 접속 가능**(noindex는 검색엔진 노출만 막음). 운전주의 성분 목록 재배포 권리가 확인되기 전에는
+  주소를 널리 공유하지 말 것. Hobby는 비상업 용도 조건. 팀 이름 `nfs`는 일부 임시 배포 주소(`…-nfs.vercel.app`)에 들어가며, 원하면 Vercel Settings에서 슬러그 변경.
+  (Vercel에서 "Create a Team"을 고르면 Pro 유료/체험 플랜 선택 화면이 나옴 — 무료 Hobby를 쓰려면 기존 개인 계정 스코프를 선택.)
+  git 커밋 작성자는 이 PC에 전역 git 설정이 없어 커밋마다 `-c user.name/user.email`(GitHub noreply 주소)로 지정했고, 푸시는
+  `git -c "credential.helper=!gh auth git-credential" push`로 함(전역 설정은 건드리지 않음). `gh`에는 계정이 둘(superabba·dailyhealthtools) 로그인돼 있어 항상 확인 후 사용.
 
 ## 파일 구성
 - `checker.py` — 개인용 CLI 메인 프로그램
