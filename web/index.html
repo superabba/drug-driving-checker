@@ -787,17 +787,34 @@
   });
   var lastRows = []; // parsed rows from an uploaded history file, shared with quick search
 
-  // 운전주의 성분 목록에서 일치하는 첫 성분명(영문 원문)을 돌려주고, 없으면 "".
+  // needle 이 hay 안에 '단어 단위'로 들어 있는가(앞뒤가 영문자가 아니어야 함).
+  // 단순 부분 문자열 비교는 Brompheniramine 을 Pheniramine 으로, Apraclonidine 을 Clonidine 으로, Escitalopram 을 Citalopram 으로 잘못 잡았다.
+  function hasWord(hay, needle){
+    var from = 0, i;
+    while ((i = hay.indexOf(needle, from)) !== -1){
+      var b = i ? hay.charAt(i - 1) : "", a = hay.charAt(i + needle.length);
+      if (!(b >= "a" && b <= "z") && !(a >= "a" && a <= "z")) return true;
+      from = i + 1;
+    }
+    return false;
+  }
+  // 조각이 목록 이름보다 짧은 경우('valproic' -> 'valproic acid')도 허용하되, 너무 짧은 조각('SK' -> 'esketamine')은 제외
+  function termMatches(norm, t){
+    return norm === t || hasWord(norm, t) || (norm.length >= 6 && hasWord(t, norm));
+  }
+
+  // 운전주의 성분 목록에서 일치하는 성분명(영문 원문)을 돌려주고, 없으면 "". 여러 항목에 걸리면 가장 긴 일치를 쓴다(Phenytoin vs Fosphenytoin 등).
   function matchRisk(rawName){
     var norm = normalize(rawName);
     if (!norm) return "";
+    var best = "", bestLen = 0;
     for (var i = 0; i < RISK_TERMS.length; i++){
       for (var j = 0; j < RISK_TERMS[i].length; j++){
         var t = RISK_TERMS[i][j];
-        if (norm === t || norm.indexOf(t) !== -1 || t.indexOf(norm) !== -1) return RISK_INGREDIENTS[i];
+        if (t.length > bestLen && termMatches(norm, t)){ best = RISK_INGREDIENTS[i]; bestLen = t.length; }
       }
     }
-    return "";
+    return best;
   }
   function isRiskIngredient(rawName){ return matchRisk(rawName) !== ""; }
 
@@ -1517,6 +1534,14 @@
       if (best && !tie){ (stemEng[best] = stemEng[best] || {})[r] = 1; }
     });
 
+    // 제품이 1~2개뿐이라 위 방법으로 짝을 확신할 수 없는 성분(모두 운전주의 목록에 있는 성분)의 한글 이름을 직접 등록한다.
+    // 이름은 식약처 제품의 한글 성분명(테마제팜·틸레타민·졸라제팜·염산싸이라진)에서 가져온 것이고, 자일라진은 같은 성분의 통용 표기다.
+    var KO_NAMES = { "Temazepam": ["테마제팜"], "Tiletamine": ["틸레타민"], "Zolazepam": ["졸라제팜"], "Xylazine": ["싸이라진", "자일라진"] };
+    Object.keys(KO_NAMES).forEach(function(r){
+      if (RISK_INGREDIENTS.indexOf(r) === -1) return;
+      KO_NAMES[r].forEach(function(k){ (stemEng[k] = stemEng[k] || {})[r] = 1; });
+    });
+
     var coreMap = {}, ownMap = {}, stemProducts = {};
     parsed.forEach(function(x){
       x.stems.forEach(function(st){ if (stemEng[st]) (stemProducts[st] = stemProducts[st] || []).push(x.p); });
@@ -1650,7 +1675,20 @@
     recIndex.cores.forEach(function(c){ if (text.indexOf(c.key) !== -1) add(brandHit(c, false)); });
     recIndex.own.forEach(function(c){ if (text.indexOf(c.key) !== -1) add(brandHit(c, false)); });
     recIndex.stems.forEach(function(s){ if (text.indexOf(s.key) !== -1) add(stemHit(s, false)); });
-    english.forEach(function(x){ if (text.indexOf(x.key) !== -1) add(engHit(x, false)); });
+    // 영문 성분명이 목록에 없는 다른 약 이름의 일부인 경우는 제외한다(전수 점검에서 확인된 것만):
+    // brom+pheniramine, dex+chlorpheniramine, apra+clonidine. OCR이 단어 사이 공백을 빼먹어도 되도록 앞쪽 글자만 본다.
+    var LOOKALIKE_PREFIX = { pheniramine: ["brom", "chlor"], chlorpheniramine: ["dex"], clonidine: ["apra"] };
+    function engBlocked(key){ return text.indexOf(key) !== -1 && !engFound(key); }   // 글자는 있지만 전부 다른 약 이름의 일부
+    function engFound(key){
+      var pre = LOOKALIKE_PREFIX[key] || [], from = 0, i;
+      while ((i = text.indexOf(key, from)) !== -1){
+        var blocked = pre.some(function(p){ return i >= p.length && text.slice(i - p.length, i) === p; });
+        if (!blocked) return true;
+        from = i + 1;
+      }
+      return false;
+    }
+    english.forEach(function(x){ if (engFound(x.key)) add(engHit(x, false)); });
     // 더 긴 정확 일치 안에 들어 있는 짧은 일치는 버린다(예: '트라마돌' 속 '라마돌')
     var exact = hits.slice();
     hits = exact.filter(function(h){
@@ -1668,7 +1706,7 @@
     }
     recIndex.cores.forEach(function(c){ if (!seen["brand:" + c.label] && fuzzyWindow(c.key)) add(brandHit(c, true)); });
     recIndex.stems.forEach(function(s){ if (!seen["ingredient:" + s.label] && fuzzyWindow(s.key)) add(stemHit(s, true)); });
-    english.forEach(function(x){ if (!seen["english:" + x.name] && x.key.length >= 8 && approxMinEdits(masked, x.key, 1) <= 1) add(engHit(x, true)); });
+    english.forEach(function(x){ if (!seen["english:" + x.name] && x.key.length >= 8 && !engBlocked(x.key) && approxMinEdits(masked, x.key, 1) <= 1) add(engHit(x, true)); });
 
     // (3) 짧은 이름: 이미 정확히 일치한 단어는 빼고, 남은 단어(제형 접미사를 뗀 것)와 1글자 차이까지 유사 일치로 본다.
     var exactKeys = hits.filter(function(h){ return !h.fuzzy; }).map(function(h){ return h.key; });

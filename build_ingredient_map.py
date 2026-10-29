@@ -76,6 +76,27 @@ RISK_ALIASES = {
 NFS_TERMS = [[normalize(n)] + [normalize(a) for a in RISK_ALIASES.get(n, [])] for n in NFS_INGREDIENTS]
 
 
+def has_word(hay, needle):
+    """needle 이 hay 안에 '단어 단위'로 들어 있는가(앞뒤가 영문자가 아니어야 함).
+    단순 부분 문자열 비교는 Brompheniramine 이 Pheniramine 으로, Apraclonidine 이 Clonidine 으로,
+    Escitalopram 이 Citalopram 으로 잘못 잡혔다(2026-10 점검)."""
+    start = 0
+    while True:
+        i = hay.find(needle, start)
+        if i < 0:
+            return False
+        before = hay[i - 1] if i else ""
+        after = hay[i + len(needle)] if i + len(needle) < len(hay) else ""
+        if not ("a" <= before <= "z") and not ("a" <= after <= "z"):
+            return True
+        start = i + 1
+
+
+def term_matches(norm, t):
+    # 조각이 목록 이름보다 짧은 경우('valproic' -> 'valproic acid')도 허용하되, 너무 짧은 조각('SK' -> 'esketamine')은 제외
+    return norm == t or has_word(norm, t) or (len(norm) >= 6 and has_word(t, norm))
+
+
 def matched_risk_ingredients(ingr_name):
     if not ingr_name:
         return []
@@ -84,10 +105,13 @@ def matched_risk_ingredients(ingr_name):
         norm = normalize(part)
         if not norm:
             continue
+        best, best_len = None, 0   # 여러 항목에 걸리면 가장 긴 일치(Phenytoin vs Fosphenytoin 등)를 쓴다
         for i, terms in enumerate(NFS_TERMS):
-            if any(norm == t or t in norm or norm in t for t in terms):
-                found.append(NFS_INGREDIENTS[i])
-                break
+            for t in terms:
+                if term_matches(norm, t) and len(t) > best_len:
+                    best, best_len = NFS_INGREDIENTS[i], len(t)
+        if best:
+            found.append(best)
     return sorted(set(found))
 
 

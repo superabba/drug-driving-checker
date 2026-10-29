@@ -317,9 +317,14 @@ Hydrochloride 중 Dextromethorphan이 국과수 리스트와 매칭되어 "해�
     복합제의 한글/영문 성분 순서는 달라서 위치 짝짓기는 틀림(재확인) → **동시 출현율**로 짝을 찾음(`buildRecIndex`): 한글 이름 K가 든 제품의 95% 이상에 영문 성분 R이 있고, R이 든 제품의 95% 이상에 K가 있으며, 가장 잘 맞는 K가 유일하고
     제품이 2개 이상일 때만 인정(이미 한글 이름을 아는 성분엔 안 씀). 단일 성분으로 알려진 113개 중 112개와 일치해 검증. 동점·근거 부족(Temazepam·Tiletamine·Zolazepam·Xylazine, 제품 1~2건)과 Pheniramine(실제론 브롬페니라민 제품이 대부분)은 자동으로 제외됨.
   - 성분 카드가 제품별 구분이 섞인 성분(Dextromethorphan: 384건 중 12건 향정)이면 "제품에 따라 마약류 구분이 다를 수 있어요"를 덧붙임(가장 엄격한 구분으로 색을 칠하는 기존 규칙 때문에 오해 소지가 있어서).
-  - **미해결(점검만 하고 안 고침, 사용자 결정 필요)**: 영문 부분일치(`t in norm`)가 다른 약을 위험 성분으로 잘못 잡는 경우 — Brompheniramine(22건)·Dexchlorpheniramine(10건)·Apraclonidine(1건)은 목록에 없는 약인데 해당으로 표시되고,
-    부분 문자열 `SK` 같은 1~2글자 성분 조각이 Esketamine에 걸림(2건). 또 먼저 나오는 목록 항목으로 라벨이 붙어 Phenytoin→Fosphenytoin, Escitalopram→Citalopram, Dihydrocodeine→Codeine, Ketamine→Esketamine으로 표시됨(둘 다 목록에 있어 해당 판정은 같지만 성분 라벨이 다름).
-    고치려면 단어 경계 일치 + 가장 긴 일치 우선으로 바꾸면 되나, 지금 "해당"인 제품이 약 33건 줄어듦.
+  - **영문 부분일치 오탐 수정(2026-10-29 사용자 승인 "응 고쳐줘")**: 기존 `t in norm or norm in t`(단순 부분 문자열)가 목록에 없는 약을 잡았음 — Brompheniramine·Dexchlorpheniramine·Apraclonidine 제품, 그리고 `SK`(수두 백신 'Oka/SK')가 Esketamine에 걸림.
+    또 먼저 나오는 목록 항목으로 라벨이 붙어 Escitalopram→Citalopram(129건), Dihydrocodeine→Codeine, Ketamine→Esketamine, Phenytoin→Fosphenytoin으로 표시됐음. 이제 **단어 경계 일치**(앞뒤가 영문자가 아닐 것) +
+    **가장 긴 일치 우선** + 짧은 조각 규칙(조각이 목록 이름의 일부이려면 6글자 이상)으로 통일(`has_word`/`term_matches`: `build_ingredient_map.py`, `web/index.html` `hasWord`/`matchRisk`, `checker.py` `has_word`/`is_risk` — **세 곳 같은 규칙**).
+    카탈로그 전체 전후 비교: 해당 제품 28건 감소(3,770 → 3,742건, 새로 해당되는 건 0건), 라벨만 바뀐 건 179건. 감소분은 전부 Brompheniramine/Dexchlorpheniramine 복합제·Apraclonidine·수두 백신(SK)이고
+    다른 위험 성분이 함께 든 복합제는 그대로 남음. **CLI는 사용자가 직접 입력하는 조각이 6글자 미만이면 부분 일치가 안 됨**(예: `trama`는 안 잡힘, `tramadol`은 잡힘).
+    사진 인식(`recognize`)의 영문 글자는 공백 없이 붙어 읽혀도 잡혀야 해서(`ZolpidemTartrate`) 단어 경계 대신 **목록에 없는 비슷한 약의 앞부분만 차단**(`LOOKALIKE_PREFIX`: brom/chlor+pheniramine, dex+chlorpheniramine, apra+clonidine; 유사 일치 단계에도 적용).
+  - **한글 이름이 없던 4개 성분 직접 등록(같은 날)**: Temazepam(테마제팜)·Tiletamine(틸레타민)·Zolazepam(졸라제팜)·Xylazine(싸이라진, 자일라진) — 모두 목록에 있는 성분이고 영문명·제품명·엑셀 대조로는 원래 잡혔음.
+    동시 출현율로 한글 이름을 못 배운 건 제품이 1~2건이라 근거가 약했기 때문이라 `buildRecIndex`의 `KO_NAMES` 표로 직접 넣음(이름은 식약처 제품의 한글 성분명, 자일라진은 통용 표기). 새 성분이 같은 상황이면 이 표에 추가.
 - 색 토큰 `--on-accent`(버튼 위 글자색)·`--text-soft` 추가(라이트/다크 3곳 모두). 칩 줄은 가로 스크롤 한 줄.
 - 검증(로컬 `web-static`, 375px 에뮬레이션): 홈/검색 탭/입력 지우기·실시간 검색, 가상 처방전 사진 OCR→결과 화면(요약 0/2/0·카드·상세 시트·탭 고정·닫기), 뒤로가기·popstate,
   가상 투약이력 엑셀(3건 중 2건 해당) 모두 정상, 콘솔 오류 없음. 데스크톱 폭(>767px) 레이아웃은 창을 넓히지 못해 눈으로 확인하지 못함(규칙상 탭 바만 숨김).

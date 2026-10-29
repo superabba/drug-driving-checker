@@ -64,6 +64,27 @@ RISK_ALIASES = {
 }
 
 
+def has_word(hay: str, needle: str) -> bool:
+    """needle 이 hay 안에 '단어 단위'로 들어 있는가(앞뒤가 영문자가 아니어야 함).
+    단순 부분 문자열 비교는 Brompheniramine 을 Pheniramine 으로, Apraclonidine 을 Clonidine 으로 잘못 잡았다."""
+    start = 0
+    while True:
+        i = hay.find(needle, start)
+        if i < 0:
+            return False
+        before = hay[i - 1] if i else ""
+        after = hay[i + len(needle)] if i + len(needle) < len(hay) else ""
+        if not ("a" <= before <= "z") and not ("a" <= after <= "z"):
+            return True
+        start = i + 1
+
+
+def is_risk(norm: str, nfs_set: set) -> bool:
+    """정규화된 성분명이 리스트의 어느 성분과 일치하는가. 웹앱(matchRisk)·build_ingredient_map.py 와 같은 규칙:
+    완전 일치 / 단어 단위 포함 / (6글자 이상인) 조각이 목록 이름의 일부."""
+    return any(norm == t or has_word(norm, t) or (len(norm) >= 6 and has_word(t, norm)) for t in nfs_set)
+
+
 def add_aliases(nfs_set: set) -> set:
     """리스트에 canonical 성분이 있으면, 그 성분의 다른 표기도 같은 집합에 넣는다."""
     for canonical, aliases in RISK_ALIASES.items():
@@ -158,11 +179,9 @@ def check_medications(history_df: pd.DataFrame, nfs_set: set, edi_index: dict = 
             norm = normalize(part)
             if not norm:
                 continue
-            for target in nfs_set:
-                # 부분 일치 허용 (예: 'tramadol' in 'tramadol hydrochloride' 정규화 후)
-                if norm == target or target in norm or norm in target:
-                    found_terms.append(part.strip())
-                    break
+            # 단어 단위 포함 허용 (예: 'tramadol' in 'tramadol hydrochloride' 정규화 후)
+            if is_risk(norm, nfs_set):
+                found_terms.append(part.strip())
 
         product = edi_index.get(normalize_code(code))
         names = sorted(set(found_terms))
@@ -256,10 +275,10 @@ def search_once(query: str, history_df: pd.DataFrame, nfs_set: set, kdrug_client
     any_risk = False
     for ing in candidate_ingredients:
         norm = normalize(ing)
-        is_risk = any(norm == t or t in norm or norm in t for t in nfs_set)
-        if is_risk:
+        risky = is_risk(norm, nfs_set)
+        if risky:
             any_risk = True
-        lines.append(f" - {ing}: {'⚠ 운전주의 대상 성분' if is_risk else '해당 없음'}")
+        lines.append(f" - {ing}: {'⚠ 운전주의 대상 성분' if risky else '해당 없음'}")
 
     if not any_risk:
         lines.append("\n국과수 리스트 기준으로는 일치하는 운전주의 성분이 없습니다.")
