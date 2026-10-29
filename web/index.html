@@ -774,16 +774,28 @@
     return cell.split(/[,/;]/).map(function(p){ return p.trim(); }).filter(Boolean);
   }
 
-  var RISK_NORM = RISK_INGREDIENTS.map(normalize);
+  // 식약처 허가정보·처방전은 목록과 다른 표기를 쓰는 성분이 있다. 같은 성분으로 취급할 다른 이름들.
+  //  - Valproic Acid: 제품은 Sodium Valproate(오르필)·Magnesium Valproate(프로막)·Divalproex Sodium(데파코트) 등으로 등록돼 있음
+  //  - Ethyl-loflazepate: 허가정보는 하이픈 없이 'Ethyl Loflazepate'
+  // build_ingredient_map.py 의 RISK_ALIASES, checker.py 의 RISK_ALIASES 와 같은 표를 쓴다.
+  var RISK_ALIASES = {
+    "Valproic Acid": ["Valproate", "Divalproex"],
+    "Ethyl-loflazepate": ["Ethyl Loflazepate"]
+  };
+  var RISK_TERMS = RISK_INGREDIENTS.map(function(n){
+    return [normalize(n)].concat((RISK_ALIASES[n] || []).map(normalize));
+  });
   var lastRows = []; // parsed rows from an uploaded history file, shared with quick search
 
   // 운전주의 성분 목록에서 일치하는 첫 성분명(영문 원문)을 돌려주고, 없으면 "".
   function matchRisk(rawName){
     var norm = normalize(rawName);
     if (!norm) return "";
-    for (var i = 0; i < RISK_NORM.length; i++){
-      var t = RISK_NORM[i];
-      if (norm === t || norm.indexOf(t) !== -1 || t.indexOf(norm) !== -1) return RISK_INGREDIENTS[i];
+    for (var i = 0; i < RISK_TERMS.length; i++){
+      for (var j = 0; j < RISK_TERMS[i].length; j++){
+        var t = RISK_TERMS[i][j];
+        if (norm === t || norm.indexOf(t) !== -1 || t.indexOf(norm) !== -1) return RISK_INGREDIENTS[i];
+      }
     }
     return "";
   }
@@ -879,7 +891,8 @@
       var ik = ingKind[ing];
       return {
         name: ing,
-        meta: "운전주의 성분 목록(영문)" + (ik && ik.mixed ? " · 제품에 따라 마약류 구분이 다를 수 있음" : ""),
+        meta: "운전주의 성분 목록(영문)" + (RISK_ALIASES[ing] ? " · 같은 성분: " + RISK_ALIASES[ing].join(", ") : "") +
+          (ik && ik.mixed ? " · 제품에 따라 마약류 구분이 다를 수 있음" : ""),
         source: "risk", isRisk: true, cancelled: false, kind: ik ? ik.kind : "", prod: null
       };
     });
@@ -1477,6 +1490,33 @@
         var e = stemEng[stems[0]] || (stemEng[stems[0]] = {}); e[p.r[0]] = 1;
       }
     });
+    // 복합제에만 들어 있는 성분(예: 덱스트로메토르판은 단일 성분 제품이 없음)은 위 방법으로는 한글 이름을 못 얻는다.
+    // 복합제의 한글 성분 순서는 영문 성분 순서와 달라 짝짓기가 어긋나므로, '같이 나타나는 정도'로 짝을 찾는다:
+    // 한글 이름 K가 들어 있는 제품에는 거의 항상 성분 R이 있고(95%↑), R이 들어 있는 제품에는 거의 항상 K가 있으면(95%↑)
+    // K가 R의 한글 이름이다. 가장 잘 맞는 K가 하나뿐이고 제품이 2개 이상일 때만 인정한다(동점·근거 부족은 제외).
+    // 이미 단일 성분 제품에서 한글 이름을 얻은 성분에는 쓰지 않는다. (검증: 단일 성분으로 알려진 113개 중 112개와 일치)
+    var haveKo = {};
+    Object.keys(stemEng).forEach(function(k){ Object.keys(stemEng[k]).forEach(function(r){ haveKo[r] = 1; }); });
+    var kCount = {}, rCount = {}, pairCount = {};
+    parsed.forEach(function(x){
+      var rs = (x.p.r || []);
+      x.stems.forEach(function(k){
+        kCount[k] = (kCount[k] || 0) + 1;
+        rs.forEach(function(r){ (pairCount[r] = pairCount[r] || {})[k] = (pairCount[r][k] || 0) + 1; });
+      });
+      rs.forEach(function(r){ rCount[r] = (rCount[r] || 0) + 1; });
+    });
+    Object.keys(rCount).forEach(function(r){
+      if (haveKo[r] || rCount[r] < 2) return;
+      var best = null, bestN = 0, tie = false;
+      Object.keys(pairCount[r] || {}).forEach(function(k){
+        var n = pairCount[r][k];
+        if (n < 2 || n / kCount[k] < 0.95 || n / rCount[r] < 0.95) return;
+        if (n > bestN){ best = k; bestN = n; tie = false; } else if (n === bestN) tie = true;
+      });
+      if (best && !tie){ (stemEng[best] = stemEng[best] || {})[r] = 1; }
+    });
+
     var coreMap = {}, ownMap = {}, stemProducts = {};
     parsed.forEach(function(x){
       x.stems.forEach(function(st){ if (stemEng[st]) (stemProducts[st] = stemProducts[st] || []).push(x.p); });
@@ -1597,8 +1637,13 @@
     function add(h){ var id = h.type + ":" + h.label; if (seen[id]) return; seen[id] = 1; hits.push(h); }
     function brandHit(c, fuzzy){ return { type: "brand", key: c.key, label: c.label, fuzzy: fuzzy, prods: c.prods, kind: prodsKind(c.prods) }; }
     function stemHit(s, fuzzy){ return { type: "ingredient", key: s.key, label: s.label, fuzzy: fuzzy, eng: s.eng, prods: s.prods, kind: s.kind }; }
-    var english = RISK_INGREDIENTS.map(function(name){ return { name: name, key: name.toLowerCase().replace(/[^a-z]/g, "") }; })
-      .filter(function(x){ return x.key.length >= 5; });
+    var english = [];   // 영문 성분명과 같은 성분의 다른 영문 표기(Valproate 등)를 모두 같은 항목으로
+    RISK_INGREDIENTS.forEach(function(name){
+      [name].concat(RISK_ALIASES[name] || []).forEach(function(n){
+        english.push({ name: name, key: n.toLowerCase().replace(/[^a-z]/g, "") });
+      });
+    });
+    english = english.filter(function(x){ return x.key.length >= 5; });
     function engHit(x, fuzzy){ var ik = ingKind[x.name]; return { type: "english", key: x.key, label: x.name, fuzzy: fuzzy, eng: [x.name], prods: [], kind: ik ? ik.kind : "" }; }
 
     // (1) 정확 일치
@@ -1690,6 +1735,8 @@
         if (h.picked) meta += " — 처방전의 " + h.picked + " 용량으로 골랐어요";
       } else {
         meta = (h.eng[0] || h.label) + " 성분";
+        var ik0 = ingKind[h.eng[0]];
+        if (ik0 && ik0.mixed && h.kind) meta += " · 제품에 따라 마약류 구분이 다를 수 있어요";
       }
       if (h.fuzzy) meta += " — 글자가 조금 달라 비슷해서 찾았어요";
       row.innerHTML = '<span class="res-text"><span class="res-name ' + kindClass(h.kind) + '">' + kindTagHtml(h.kind) +

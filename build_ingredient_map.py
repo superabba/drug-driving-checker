@@ -65,7 +65,15 @@ def normalize(name):
     return s
 
 
-NFS_NORM = [normalize(n) for n in NFS_INGREDIENTS]
+# 식약처 허가정보는 리스트와 다른 표기를 쓰는 성분이 있다(2026-10 전수 점검: 이 둘만 실제로 어긋남).
+#  - Valproic Acid: 시판 제품은 Sodium Valproate(오르필)·Magnesium Valproate(프로막)·Divalproex Sodium(데파코트) 등으로 등록 → 28건 중 23건이 누락되고 있었음
+#  - Ethyl-loflazepate: 허가정보는 하이픈 없이 'Ethyl Loflazepate'
+# 웹앱(index.html의 RISK_ALIASES)·CLI(checker.py)와 같은 표를 쓴다.
+RISK_ALIASES = {
+    "Valproic Acid": ["Valproate", "Divalproex"],
+    "Ethyl-loflazepate": ["Ethyl Loflazepate"],
+}
+NFS_TERMS = [[normalize(n)] + [normalize(a) for a in RISK_ALIASES.get(n, [])] for n in NFS_INGREDIENTS]
 
 
 def matched_risk_ingredients(ingr_name):
@@ -76,8 +84,8 @@ def matched_risk_ingredients(ingr_name):
         norm = normalize(part)
         if not norm:
             continue
-        for i, t in enumerate(NFS_NORM):
-            if norm == t or t in norm or norm in t:
+        for i, terms in enumerate(NFS_TERMS):
+            if any(norm == t or t in norm or norm in t for t in terms):
                 found.append(NFS_INGREDIENTS[i])
                 break
     return sorted(set(found))
@@ -292,7 +300,7 @@ def stage1_list(get):
 
 def stage2_details(get, matched):
     os.makedirs(CACHE_DIR, exist_ok=True)
-    cache_path = os.path.join(CACHE_DIR, "details_by_page.v4.jsonl")
+    cache_path = os.path.join(CACHE_DIR, "details_by_page.v5.jsonl")
     done = {}
     if os.path.exists(cache_path):
         with open(cache_path, encoding="utf-8") as f:

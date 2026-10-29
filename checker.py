@@ -54,6 +54,24 @@ def split_ingredients(cell: str):
     return [p.strip() for p in parts if p.strip()]
 
 
+# 식약처 허가정보·처방전은 리스트와 다른 표기를 쓰는 성분이 있어, 같은 성분으로 취급할 다른 이름들.
+#  - Valproic Acid: 제품은 Sodium Valproate(오르필)·Magnesium Valproate(프로막)·Divalproex Sodium(데파코트) 등으로 등록
+#  - Ethyl-loflazepate: 허가정보는 하이픈 없이 'Ethyl Loflazepate'
+# build_ingredient_map.py / web/index.html 의 RISK_ALIASES 와 같은 표.
+RISK_ALIASES = {
+    "valproic acid": ["Valproate", "Divalproex"],
+    "ethyl-loflazepate": ["Ethyl Loflazepate"],
+}
+
+
+def add_aliases(nfs_set: set) -> set:
+    """리스트에 canonical 성분이 있으면, 그 성분의 다른 표기도 같은 집합에 넣는다."""
+    for canonical, aliases in RISK_ALIASES.items():
+        if normalize(canonical) in nfs_set:
+            nfs_set.update(normalize(a) for a in aliases)
+    return nfs_set
+
+
 def load_nfs_list(path: str) -> set:
     """국과수 리스트(성분명 단일 컬럼, 등급 없음) 로드 -> 정규화된 성분명 집합"""
     df = pd.read_excel(path, header=None)
@@ -70,7 +88,7 @@ def load_nfs_list(path: str) -> set:
     if not values:
         # 헤더 표기가 없다면 문자열 셀 전부를 성분명으로 간주
         values = [c for c in df.values.flatten() if isinstance(c, str) and c.strip()]
-    return {normalize(v) for v in values if normalize(v)}
+    return add_aliases({normalize(v) for v in values if normalize(v)})
 
 
 def load_medication_history(path: str) -> pd.DataFrame:
@@ -281,7 +299,7 @@ def main():
         else:
             print("kdrug-client 미설치: pip install kdrug-client 로 설치하면 미보유 제품명도 조회할 수 있습니다.")
 
-        print(f"국과수 리스트 로드 완료: {len(nfs_set)}개 성분")
+        print(f"국과수 리스트 로드 완료: {len(nfs_set)}개 성분명 (같은 성분의 다른 표기 포함)")
         print("성분명 또는 제품명을 입력하세요. (종료: exit)")
         while True:
             q = input("\n검색> ").strip()
