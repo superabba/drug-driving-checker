@@ -861,12 +861,14 @@
 
   var ingKind = {};  // 운전주의 성분(영문) -> {kind: 해당 성분 제품 중 가장 엄격한 구분, mixed: 제품마다 구분이 다른지}
   var ediMap = {};   // 약품코드(EDI) -> 식약처 제품
+  var prodCount = {}; // 운전주의 성분(영문) -> 그 성분이 든 제품 수(검색 결과에서 흔한 성분을 먼저 보이기 위함)
   function buildLookups(){
     var acc = {};
-    ingKind = {}; ediMap = {};
+    ingKind = {}; ediMap = {}; prodCount = {};
     mfdsProducts.forEach(function(p){
       var k = p.n === "m" || p.n === "p" ? p.n : "";
       (p.r || []).forEach(function(ing){
+        prodCount[ing] = (prodCount[ing] || 0) + 1;
         var e = acc[ing] || (acc[ing] = { top: "", kinds: {} });
         e.kinds[k] = 1;
         if (rank(k) > rank(e.top)) e.top = k;
@@ -910,14 +912,16 @@
         name: ing,
         meta: "운전주의 성분 목록(영문)" + (RISK_ALIASES[ing] ? " · 같은 성분: " + RISK_ALIASES[ing].join(", ") : "") +
           (ik && ik.mixed ? " · 제품에 따라 마약류 구분이 다를 수 있음" : ""),
-        source: "risk", isRisk: true, cancelled: false, kind: ik ? ik.kind : "", prod: null
+        source: "risk", isRisk: true, cancelled: false, kind: ik ? ik.kind : "", prod: null,
+        n: prodCount[ing] || 0, alts: (RISK_ALIASES[ing] || []).map(normalize)
       };
     });
     mfdsProducts.forEach(function(p){
       idx.push({
         name: p.k || p.e || "",
         meta: (englishWithIngr(p) ? englishWithIngr(p) + " · " : "") + "성분: " + dedupeSlash(p.i),
-        source: "mfds", isRisk: true, cancelled: !!p.c, kind: productKind(p), prod: p
+        source: "mfds", isRisk: true, cancelled: !!p.c, kind: productKind(p), prod: p,
+        alts: p.e ? [normalize(p.e)] : []
       });
     });
     lastRows.forEach(function(r){
@@ -950,14 +954,50 @@
       quickHint.textContent = "식약처 제품 허가정보를 불러오지 못했습니다 — 지금은 운전주의 성분명(영문) 검색만 가능합니다.";
     });
 
+  // hay 안에서 needle 이 '단어의 시작'에 나오는가(앞 글자가 글자·숫자가 아님)
+  function atWordStart(hay, needle){
+    var from = 0, i;
+    while ((i = hay.indexOf(needle, from)) !== -1){
+      if (i === 0 || !/[0-9a-z가-힣]/.test(hay.charAt(i - 1))) return true;
+      from = i + 1;
+    }
+    return false;
+  }
+
+  // 검색 결과 순서: 이름이 입력한 글자로 '시작'하는 것이 먼저, 이름 중간의 조각 일치는 뒤로.
+  //  0 이름이 입력으로 시작   1 다른 이름(영문 제품명·같은 성분의 별칭) 또는 이름 속 단어가 입력으로 시작
+  //  2 이름·다른 이름 중간에 조각 일치   3 성분 설명(meta)의 단어가 시작   4 meta 중간 조각 일치
+  // 같은 단계 안에서는 성분 목록 → 식약처 제품 → 내 투약이력 순, 성분은 제품이 많은(흔한) 것 먼저, 제품은 이름이 짧은(더 가까운) 것 먼저.
+  var SOURCE_ORDER = { risk: 0, mfds: 1, file: 2 };
+  function rankItem(item, nq, hayName, hayMeta){
+    if (hayName.indexOf(nq) === 0) return 0;
+    var alts = item.alts || [], k;
+    for (k = 0; k < alts.length; k++) if (atWordStart(alts[k], nq)) return 1;
+    if (atWordStart(hayName, nq)) return 1;
+    if (hayName.indexOf(nq) !== -1) return 2;
+    for (k = 0; k < alts.length; k++) if (alts[k].indexOf(nq) !== -1) return 2;
+    if (atWordStart(hayMeta, nq)) return 3;
+    return 4;
+  }
+
   function matchIndex(query){
     var nq = normalize(query);
     if (!nq) return [];
-    return searchIndex.filter(function(item){
+    var hits = [];
+    searchIndex.forEach(function(item, idx){
       var hayName = normalize(item.name);
       var hayMeta = normalize(item.meta || "");
-      return hayName.indexOf(nq) !== -1 || hayMeta.indexOf(nq) !== -1;
+      var inAlt = (item.alts || []).some(function(a){ return a.indexOf(nq) !== -1; });
+      if (hayName.indexOf(nq) === -1 && hayMeta.indexOf(nq) === -1 && !inAlt) return;
+      hits.push({ item: item, idx: idx, tier: rankItem(item, nq, hayName, hayMeta), len: hayName.length });
     });
+    hits.sort(function(a, b){
+      return (a.tier - b.tier) ||
+        (SOURCE_ORDER[a.item.source] - SOURCE_ORDER[b.item.source]) ||
+        (a.item.source === "risk" ? (b.item.n || 0) - (a.item.n || 0) : a.len - b.len) ||
+        (a.idx - b.idx);
+    });
+    return hits.map(function(h){ return h.item; });
   }
 
   var LIVE_LIMIT = 40;
