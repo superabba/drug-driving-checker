@@ -565,7 +565,7 @@
           <span class="cta-sub">처방전·약봉투를 찍으면 약 이름을 읽어요</span>
         </span>
       </button>
-      <input type="file" id="photoPick" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true">
+      <input type="file" id="photoPick" accept="image/*" multiple class="visually-hidden" tabindex="-1" aria-hidden="true">
       <p class="cta-note">글자가 똑바로 서 있게 찍으면 가장 정확해요. 옆으로 눕거나 거꾸로여도 자동으로 돌려서 읽어요.</p>
       <p class="cta-note">사진은 서버로 전송되지 않고 이 기기 안에서만 처리돼요. 처음 한 번만 인식 프로그램(약 30MB)을 내려받아요.</p>
     </div>
@@ -659,7 +659,7 @@
         </li>
         <li>
           <span class="step-n">2</span>
-          <div class="step-t"><b>본인인증 후 투약이력 조회</b><span>인증과 조회는 심평원에서만 해요.</span></div>
+          <div class="step-t"><b>본인인증 후 투약이력 조회</b><span>인증과 조회는 심평원에서만 해요. 처방기관·조제기관 이름을 누르면 그때 처방된 약 목록이 열려요.</span></div>
         </li>
         <li>
           <span class="step-n">3</span>
@@ -669,7 +669,7 @@
 
       <div class="method-card">
         <div class="method-head"><b>엑셀 올리기</b><span class="method-tag">가장 정확</span></div>
-        <p class="method-sub">복합제 속 성분까지 확인해요. 조회 결과를 엑셀로 내려받은 파일을 올려요.</p>
+        <p class="method-sub">모든 기관의 약이 한 번에 들어 있고, 복합제 속 성분까지 확인해요. 조회 결과를 엑셀로 내려받은 파일을 올려요.</p>
         <label class="dropzone" id="dropzone">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent)"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           <span id="dzText">클릭하거나 파일을 끌어다 놓으세요 <span class="muted">(.xlsx)</span></span>
@@ -680,12 +680,12 @@
 
       <button type="button" class="method-card method-btn" id="methodCapture">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-        <span class="method-t"><b>화면 캡처 올리기</b><span>폰에서 가장 쉬워요. 조회 화면을 캡처해서 올려요.</span></span>
+        <span class="method-t"><b>화면 캡처 올리기</b><span>폰에서 가장 쉬워요. 기관 이름을 눌러 약 목록이 보이는 화면을 캡처해요. 여러 장을 한 번에 올릴 수 있어요.</span></span>
       </button>
 
       <button type="button" class="method-card method-btn" id="methodPaste">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
-        <span class="method-t"><b>글자 붙여넣기</b><span>PC에서 빠르게. 조회 화면의 글자를 복사해 붙여넣어요.</span></span>
+        <span class="method-t"><b>글자 붙여넣기</b><span>PC에서 빠르게. 기관 이름을 눌러 열린 약 목록의 글자를 복사해 붙여넣어요. 이어서 더 붙여넣어도 돼요.</span></span>
       </button>
 
       <div class="privacy-note">
@@ -1987,9 +1987,10 @@
   ];
   var paddleService = null, paddleLoading = null;
 
+  var photoPrefix = "";   // 여러 장을 읽을 때 '사진 2/3 · ' 같은 진행 표시
   function setPhotoStatus(msg, progress){
     photoProgress.hidden = false;
-    photoStatus.textContent = msg;
+    photoStatus.textContent = photoPrefix + msg;
     if (typeof progress === "number") photoBar.value = progress; else photoBar.removeAttribute("value");
   }
   function showPhotoError(msg){
@@ -2167,10 +2168,13 @@
     return { text: service.processRecognition(result).text.trim(), rotated: deg, canvas: cv };
   }
 
-  async function handlePhoto(file){
-    if (!file || ocrBusy) return;
+  // 사진 한 장 또는 여러 장(FileList). 심평원 조회 화면은 처방기관 이름을 눌러야 약 목록이 열려서, 기관마다 캡처한 여러 장을 한 번에 읽는다.
+  async function handlePhoto(fileOrList){
+    var files = fileOrList ? Array.prototype.slice.call(fileOrList.length !== undefined ? fileOrList : [fileOrList]) : [];
+    if (!files.length || ocrBusy) return;
     ocrBusy = true;
     hasResult = true;
+    var many = files.length > 1;
     photoError.hidden = true;
     photoNote.hidden = true;
     photoLines.textContent = "";
@@ -2178,32 +2182,51 @@
     ocrDetails.open = false;
     ocrResults.textContent = "";
     if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = URL.createObjectURL(file);
+    previewUrl = URL.createObjectURL(files[0]);
     photoPreview.src = previewUrl;
     photoCard.hidden = false;
     showView("result");
-    setPhotoStatus("사진을 준비하는 중…");
+    var texts = [], failed = 0, rotatedCount = 0, lastRotated = 0;
     try {
-      var read = await readWithPaddle(file);
-      var text = read.text;
-      photoProgress.hidden = true;
-      if (read.rotated){
-        // 방향을 맞춘 사진으로 미리보기를 바꿔서 어떻게 읽었는지 보여준다.
-        var shown = rotateCanvas(read.canvas, 0, 900);
-        var blob = await new Promise(function(res){ shown.toBlob(res, "image/jpeg", 0.8); });
-        if (blob){
-          URL.revokeObjectURL(previewUrl);
-          previewUrl = URL.createObjectURL(blob);
-          photoPreview.src = previewUrl;
+      for (var i = 0; i < files.length; i++){
+        photoPrefix = many ? "사진 " + (i + 1) + "/" + files.length + " · " : "";
+        setPhotoStatus("사진을 준비하는 중…");
+        try {
+          var read = await readWithPaddle(files[i]);
+          if (read.text) texts.push(read.text);
+          if (read.rotated){
+            rotatedCount++; lastRotated = read.rotated;
+            if (!many){
+              // 방향을 맞춘 사진으로 미리보기를 바꿔서 어떻게 읽었는지 보여준다.
+              var shown = rotateCanvas(read.canvas, 0, 900);
+              var blob = await new Promise(function(res){ shown.toBlob(res, "image/jpeg", 0.8); });
+              if (blob){
+                URL.revokeObjectURL(previewUrl);
+                previewUrl = URL.createObjectURL(blob);
+                photoPreview.src = previewUrl;
+              }
+            }
+          }
+        } catch (err) {
+          // 이 브라우저에서 아예 못 쓰는 경우나 한 장짜리는 바깥으로 올리고, 여러 장 중 한 장이 실패하면 나머지는 계속 읽는다.
+          if ((err && err.code === "unsupported") || !many) throw err;
+          console.error(err);
+          failed++;
         }
-        photoNote.textContent = read.rotated === 180
-          ? "사진이 거꾸로 되어 있어 자동으로 돌려서 읽었어요."
-          : "사진이 옆으로 누워 있어 자동으로 돌려서 읽었어요.";
+      }
+      photoPrefix = "";
+      photoProgress.hidden = true;
+      if (rotatedCount){
+        photoNote.textContent = many
+          ? "사진 " + rotatedCount + "장은 누워 있거나 거꾸로여서 자동으로 돌려서 읽었어요."
+          : (lastRotated === 180 ? "사진이 거꾸로 되어 있어 자동으로 돌려서 읽었어요." : "사진이 옆으로 누워 있어 자동으로 돌려서 읽었어요.");
         photoNote.hidden = false;
       }
+      var text = texts.join("\n");
       ocrText.value = text;
       var lineCount = text ? text.split(/\r?\n/).filter(function(l){ return l.trim(); }).length : 0;
-      photoLines.textContent = lineCount ? "글자 " + lineCount + "줄 인식" : "";
+      photoLines.textContent = (many ? "사진 " + files.length + "장 · " : "") + (lineCount ? "글자 " + lineCount + "줄 인식" : "") +
+        (failed ? " · " + failed + "장은 읽지 못했어요" : "");
       if (!text){
         ocrDetails.open = true;
         showPhotoError("글자를 읽지 못했어요. 글자가 똑바로 서 있는 방향으로, 더 밝고 가까이에서 다시 찍어 보거나 아래 ‘인식된 글자 보기·수정’ 칸에 약 이름을 직접 입력해 주세요.");
@@ -2220,6 +2243,7 @@
         showPhotoError("사진에서 글자를 읽는 기능을 지금 쓸 수 없습니다(인식 프로그램이나 모델을 불러오지 못했거나, 기기 메모리가 부족하거나, 이 환경에서 막혀 있습니다). 인터넷 연결을 확인하고 다시 시도하거나, 아래 ‘인식된 글자 보기·수정’ 칸에 약 이름을 직접 입력해 대조해 주세요.");
       }
     } finally {
+      photoPrefix = "";
       ocrBusy = false;
       photoPick.value = "";
     }
@@ -2230,7 +2254,7 @@
     photoPick.click();
   });
   photoPick.addEventListener("change", function(){
-    if (photoPick.files && photoPick.files[0]) handlePhoto(photoPick.files[0]);
+    if (photoPick.files && photoPick.files.length) handlePhoto(photoPick.files);
   });
 
   // 투약이력 확인 화면의 '화면 캡처 올리기': 사진 고르기와 같은 흐름(캡처도 사진 파일이다)
