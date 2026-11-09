@@ -539,6 +539,8 @@
   .sum-chip.hit{color:var(--psy);border-color:currentColor;}
   .sum-chip.ok{color:var(--ok-text);}
   .sum-chip.unk{color:#8a5a12;border-color:#BA7517;}
+  .file-chip{display:flex;align-items:center;gap:6px;font-size:0.82rem;color:var(--text-muted);padding:0 4px;word-break:break-all;}
+  .res-row.static{cursor:default;}
   .pick-list{display:flex;flex-direction:column;gap:5px;margin-top:6px;font-size:0.84rem;}
   .res-head{font-size:0.8rem;font-weight:700;color:var(--text-muted);margin:8px 2px 0;}
   .res-item.plain{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;}
@@ -744,40 +746,48 @@
 
       <div id="fileError" class="error-box" hidden></div>
 
-      <div id="fileResults" hidden style="display:flex;flex-direction:column;gap:16px;">
-        <div class="summary-row">
-          <div class="stat-tile">
-            <span class="num" id="statTotal">0</span>
-            <span class="label">전체 투약 건수</span>
-          </div>
-          <div class="stat-tile">
-            <span class="num warn" id="statMatch">0</span>
-            <span class="label">운전주의 성분 해당</span>
-          </div>
-        </div>
+    </div>
+  </section>
 
-        <div class="table-controls">
-          <label><input type="checkbox" id="onlyMatch"> 해당 항목만 보기</label>
-          <span class="muted" id="fileNameLabel"></span>
-        </div>
+  <!-- ===== 투약이력 엑셀 결과 ===== -->
+  <section id="view-excel" class="view" hidden aria-labelledby="excel-h">
+    <div class="subbar">
+      <button type="button" class="back" id="excelBack" aria-label="뒤로">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <h2 class="sub-title" id="excel-h">투약이력 결과</h2>
+    </div>
 
-        <div class="kind-legend" aria-label="마약류 구분 색상 안내">
-          <span class="kind-m"><i></i>마약</span>
-          <span class="kind-p"><i></i>향정신성의약품(향정)</span>
-          <span class="kind-o"><i></i>그 외</span>
-          <span class="muted">· 제품명을 누르면 사진·용법을 볼 수 있습니다(약품코드로 연결된 항목)</span>
-        </div>
+    <div class="file-chip">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <span id="fileNameLabel"></span>
+      <span>· <span id="statTotal">0</span>건 읽음</span>
+    </div>
 
+    <div class="sum-box">
+      <div class="state-banner" id="excelBanner" role="status"></div>
+      <div class="sum-chips" id="excelChips" aria-label="결과 요약"></div>
+    </div>
+
+    <p class="res-head" id="excelHitHead" hidden>운전주의 성분이 든 약</p>
+    <ul class="res-list" id="excelHits"></ul>
+
+    <details class="text-edit" id="okDetails" hidden>
+      <summary id="okSummary">해당 없음 보기</summary>
+      <div class="text-edit-body">
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>제품명</th><th>성분명</th><th>일치 성분</th><th>상태</th></tr>
+              <tr><th>제품명</th><th>성분명</th></tr>
             </thead>
             <tbody id="resultsBody"></tbody>
           </table>
         </div>
       </div>
-    </div>
+    </details>
+
+    <button type="button" class="cta-alt" id="excelAgain">다른 파일 올리기</button>
+    <p class="result-note">성분명과 약품코드로 확인한 결과예요. 참고용이며, 복용·운전 가능 여부는 의사·약사와 상의하세요.</p>
   </section>
 
   <footer>
@@ -1500,12 +1510,15 @@
   var dzText = document.getElementById("dzText");
   var dzFname = document.getElementById("dzFname");
   var fileError = document.getElementById("fileError");
-  var fileResults = document.getElementById("fileResults");
   var resultsBody = document.getElementById("resultsBody");
   var statTotal = document.getElementById("statTotal");
-  var statMatch = document.getElementById("statMatch");
-  var onlyMatch = document.getElementById("onlyMatch");
   var fileNameLabel = document.getElementById("fileNameLabel");
+  var excelBanner = document.getElementById("excelBanner");
+  var excelChips = document.getElementById("excelChips");
+  var excelHits = document.getElementById("excelHits");
+  var excelHitHead = document.getElementById("excelHitHead");
+  var okDetails = document.getElementById("okDetails");
+  var okSummary = document.getElementById("okSummary");
 
   ["dragover","dragenter"].forEach(function(ev){
     dropzone.addEventListener(ev, function(e){ e.preventDefault(); dropzone.classList.add("drag"); });
@@ -1524,7 +1537,7 @@
   function showFileError(msg){
     fileError.hidden = false;
     fileError.textContent = msg;
-    fileResults.hidden = true;
+    showView("file");   // 오류 문구는 안내 화면에 있으므로, 결과 화면에서 다시 올린 경우에도 보이게 그쪽으로 돌아간다
   }
 
   function handleFile(file){
@@ -1546,6 +1559,9 @@
         var idxProduct = header.indexOf("제품명");
         var idxIngredient = header.indexOf("성분명");
         var idxCode = header.indexOf("약품코드"); // 선택: 있으면 식약처 제품과 정확히 연결
+        var idxDate = header.indexOf("조제일자");   // 선택: 결과 카드에 작게 보여준다
+        var idxOrg = header.indexOf("처방기관");
+        if (idxOrg === -1) idxOrg = header.indexOf("조제기관");
         if (idxProduct === -1 || idxIngredient === -1){
           showFileError(
             "필수 컬럼('제품명', '성분명')을 찾을 수 없습니다.\n" +
@@ -1570,6 +1586,8 @@
             product: product,
             ingredient: ingredientCell,
             code: idxCode === -1 ? "" : String(r[idxCode] === undefined ? "" : r[idxCode]).trim(),
+            date: idxDate === -1 ? "" : String(r[idxDate] === undefined ? "" : r[idxDate]).trim(),
+            org: idxOrg === -1 ? "" : String(r[idxOrg] === undefined ? "" : r[idxOrg]).trim(),
             matched: matched,
             riskNames: riskNames,
             isMatch: matched.length > 0
@@ -1579,9 +1597,9 @@
         lastRows = parsed;
         fileNameLabel.textContent = file.name;
         renderTable();
-        fileResults.hidden = false;
         searchIndex = buildSearchIndex();
         if (quickInput.value.trim()) renderLive();
+        showView("excel");   // 파일을 읽으면 결과 화면으로 바뀌어, 처리가 끝났고 결과가 어떤지 바로 보인다
       } catch(err){
         showFileError("파일을 읽는 중 오류가 발생했습니다: " + err.message);
       }
@@ -1590,55 +1608,115 @@
     reader.readAsArrayBuffer(file);
   }
 
-  function renderTable(){
-    var infos = lastRows.map(function(r){ return { r: r, info: rowInfo(r) }; });
-    statTotal.textContent = infos.length;
-    statMatch.textContent = infos.filter(function(x){ return x.info.isMatch; }).length;
+  // 조제일자를 '10/08'처럼 짧게. 날짜로 읽을 수 없으면 원래 글자를 그대로(길면 줄임).
+  function shortDate(v){
+    var s = String(v || "").trim();
+    if (!s) return "";
+    var m = /^(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})$/.exec(s);
+    if (m) return ("0" + m[2]).slice(-2) + "/" + ("0" + m[3]).slice(-2);
+    if (/^\d{5}$/.test(s)){                                   // 엑셀 날짜 일련번호
+      var d = new Date(Math.round((parseInt(s, 10) - 25569) * 86400000));
+      if (!isNaN(d.getTime())) return ("0" + (d.getUTCMonth() + 1)).slice(-2) + "/" + ("0" + d.getUTCDate()).slice(-2);
+    }
+    return s.length > 10 ? s.slice(0, 10) : s;
+  }
 
-    var rowsToShow = onlyMatch.checked ? infos.filter(function(x){ return x.info.isMatch; }) : infos;
+  var CHEV_SVG = '<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
+
+  // 같은 이름의 제품이 여럿(용량·제형 다름)일 때 고르게 하는 목록(용량 오름차순)
+  function candidateList(cands){
+    var box = document.createElement("div");
+    box.className = "res-sub"; box.hidden = true;
+    cands.slice().sort(function(a, b){
+      var sa = productStrengths(a)[0], sb = productStrengths(b)[0];
+      return (sa === undefined ? 1e12 : sa) - (sb === undefined ? 1e12 : sb) || (a.k || "").length - (b.k || "").length;
+    }).forEach(function(p){
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "linklike " + kindClass(productKind(p));
+      b.textContent = (p.k || p.e) + (p.c ? " (허가취소)" : "");
+      b.addEventListener("click", function(){ openDetail(p); });
+      box.appendChild(b);
+    });
+    return box;
+  }
+
+  // 운전주의 성분에 해당하는 투약 한 건을 카드로. 누르면 제품 상세(제품이 여럿이면 목록을 펼친다).
+  function excelHitCard(r, info){
+    var li = document.createElement("li");
+    li.className = "res-item";
+    var meta = [(info.matched || []).join(", "), shortDate(r.date), r.org].filter(Boolean).join(" · ");
+    var clickable = !!(info.product || info.candidates);
+    var row = document.createElement(clickable ? "button" : "div");
+    if (clickable) row.type = "button";
+    row.className = "res-row" + (clickable ? "" : " static");
+    row.innerHTML = '<span class="res-text"><span class="res-name ' + kindClass(info.kind) + '">' + kindTagHtml(info.kind) +
+      exemptTagHtml(info.product) + escapeHtml(r.product) + '</span><span class="res-meta">' + escapeHtml(meta) + '</span></span>' +
+      (clickable ? CHEV_SVG : "");
+    li.appendChild(row);
+    if (info.product){
+      row.addEventListener("click", function(){ openDetail(info.product); });
+    } else if (info.candidates){
+      var box = candidateList(info.candidates);
+      li.appendChild(box);
+      row.setAttribute("aria-expanded", "false");
+      row.addEventListener("click", function(){
+        box.hidden = !box.hidden;
+        row.setAttribute("aria-expanded", box.hidden ? "false" : "true");
+        li.classList.toggle("open", !box.hidden);
+      });
+    }
+    return li;
+  }
+
+  function setExcelBanner(kind, main, sub){
+    excelBanner.className = "state-banner " + kind;
+    excelBanner.textContent = "";
+    var m = document.createElement("span");
+    m.innerHTML = main;
+    excelBanner.appendChild(m);
+    if (sub){ var s = document.createElement("span"); s.className = "sub"; s.textContent = sub; excelBanner.appendChild(s); }
+  }
+  function excelChip(cls, text){
+    var c = document.createElement("span");
+    c.className = "sum-chip " + cls; c.textContent = text;
+    excelChips.appendChild(c);
+  }
+
+  // 투약이력 결과 화면: 위에서부터 '몇 건 중 몇 건 해당' 문구 → 해당 약 카드 → (접힌) 해당 없음 목록
+  function renderTable(){
+    var infos = lastRows.map(function(r, i){ return { r: r, info: rowInfo(r), i: i }; });
+    var hits = infos.filter(function(x){ return x.info.isMatch; })
+      .sort(function(a, b){ return (rank(b.info.kind) - rank(a.info.kind)) || (a.i - b.i); });   // 마약·향정 먼저
+    var rest = infos.filter(function(x){ return !x.info.isMatch; });
+    statTotal.textContent = infos.length;
+
+    excelChips.textContent = "";
+    if (!infos.length){
+      setExcelBanner("neutral", "읽을 수 있는 투약 정보가 없어요. 심평원에서 내려받은 원본 엑셀인지 확인해 주세요.");
+    } else if (hits.length){
+      setExcelBanner("danger", "<b>" + infos.length + "건 중 " + hits.length + "건이 운전주의 성분이에요.</b>", "참고용이에요. 복용·운전 가능 여부는 의사·약사와 상의하세요.");
+    } else {
+      setExcelBanner("ok", "<b>" + infos.length + "건 모두 운전주의 성분이 아니에요.</b>", "성분명과 약품코드로 확인한 결과예요. 참고용이에요.");
+    }
+    if (infos.length){
+      excelChip("hit", "해당 " + hits.length);
+      excelChip("ok", "해당 없음 " + rest.length);
+    }
+
+    excelHits.textContent = "";
+    excelHitHead.hidden = !hits.length;
+    hits.forEach(function(x){ excelHits.appendChild(excelHitCard(x.r, x.info)); });
+
     resultsBody.innerHTML = "";
-    rowsToShow.forEach(function(x){
-      var r = x.r, info = x.info;
-      var kind = info.isMatch ? info.kind : "";
+    okDetails.hidden = !rest.length;
+    okDetails.open = !hits.length;   // 해당하는 약이 없으면 목록을 바로 펼쳐 보여준다
+    okSummary.textContent = "해당 없음 " + rest.length + "건 보기";
+    rest.forEach(function(x){
       var tr = document.createElement("tr");
-      if (info.isMatch) tr.className = "match";
-      var nameHtml = info.product || info.candidates
-        ? '<button type="button" class="linklike">' + escapeHtml(r.product) + '</button>'
-        : escapeHtml(r.product);
-      tr.innerHTML =
-        '<td><span class="' + kindClass(kind) + '">' + kindTagHtml(kind) + exemptTagHtml(info.product) + nameHtml + '</span></td>' +
-        "<td>" + escapeHtml(r.ingredient) + "</td>" +
-        "<td>" + escapeHtml(info.matched.join(", ")) + "</td>" +
-        "<td>" + (info.isMatch
-          ? '<span class="status-pill warn">해당</span>'
-          : '<span class="status-pill ok">해당없음</span>') + "</td>";
-      var btn = tr.querySelector("button.linklike");
-      if (btn && info.product) btn.addEventListener("click", function(){ openDetail(info.product); });
-      else if (btn && info.candidates){
-        // 같은 이름의 제품이 여럿(용량·제형 다름): 이름 아래에 목록을 펼쳐 고르게 한다
-        var box = document.createElement("div");
-        box.className = "pick-list"; box.hidden = true;
-        info.candidates.slice().sort(function(a, b){
-          var sa = productStrengths(a)[0], sb = productStrengths(b)[0];
-          return (sa === undefined ? 1e12 : sa) - (sb === undefined ? 1e12 : sb) || (a.k || "").length - (b.k || "").length;   // 용량 오름차순
-        }).forEach(function(p){
-          var b = document.createElement("button");
-          b.type = "button"; b.className = "linklike " + kindClass(productKind(p));
-          b.textContent = (p.k || p.e) + (p.c ? " (허가취소)" : "");
-          b.addEventListener("click", function(){ openDetail(p); });
-          box.appendChild(b);
-        });
-        btn.parentNode.appendChild(box);
-        btn.setAttribute("aria-expanded", "false");
-        btn.addEventListener("click", function(){
-          box.hidden = !box.hidden;
-          btn.setAttribute("aria-expanded", box.hidden ? "false" : "true");
-        });
-      }
+      tr.innerHTML = "<td>" + escapeHtml(x.r.product) + "</td><td>" + escapeHtml(x.r.ingredient) + "</td>";
       resultsBody.appendChild(tr);
     });
   }
-  onlyMatch.addEventListener("change", renderTable);
 
   // ---- 사진(처방전·약봉투) 인식 ----
   // 사진은 이 브라우저 안에서만 처리한다. 글자 인식 프로그램(onnxruntime-web)만 CDN에서 내려받는다.
@@ -2637,7 +2715,7 @@
   });
 
   // ---- 화면 전환(홈 / 인식 결과 / 투약이력 파일) + 하단 탭 ----
-  var views = { home: document.getElementById("view-home"), result: document.getElementById("view-result"), file: document.getElementById("view-file") };
+  var views = { home: document.getElementById("view-home"), result: document.getElementById("view-result"), file: document.getElementById("view-file"), excel: document.getElementById("view-excel") };
   var navBtns = { photo: document.getElementById("navPhoto"), search: document.getElementById("navSearch"), file: document.getElementById("navFile") };
   var currentView = "home";
 
@@ -2673,6 +2751,13 @@
   }
   document.getElementById("resultBack").addEventListener("click", goBack);
   document.getElementById("fileBack").addEventListener("click", goBack);
+  document.getElementById("excelBack").addEventListener("click", goBack);
+  // '다른 파일 올리기': 파일 선택창을 바로 연다(사용자 클릭 안에서 호출해야 열린다). 안내 화면으로 돌아가 오류가 있으면 거기서 보인다.
+  document.getElementById("excelAgain").addEventListener("click", function(){
+    fileInput.value = "";   // 같은 파일을 다시 골라도 change 가 일어나게 한다
+    fileInput.click();
+    goBack();
+  });
   document.getElementById("openFile").addEventListener("click", function(){ showView("file"); });
 
   navBtns.photo.addEventListener("click", function(){
