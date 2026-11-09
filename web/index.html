@@ -539,6 +539,7 @@
   .sum-chip.hit{color:var(--psy);border-color:currentColor;}
   .sum-chip.ok{color:var(--ok-text);}
   .sum-chip.unk{color:#8a5a12;border-color:#BA7517;}
+  .pick-list{display:flex;flex-direction:column;gap:5px;margin-top:6px;font-size:0.84rem;}
   .res-head{font-size:0.8rem;font-weight:700;color:var(--text-muted);margin:8px 2px 0;}
   .res-item.plain{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;}
   .res-item.unk{border-color:#BA7517;}
@@ -965,8 +966,10 @@
   var prodCount = {}; // 운전주의 성분(영문) -> 그 성분이 든 제품 수(검색 결과에서 흔한 성분을 먼저 보이기 위함)
   function buildLookups(){
     var acc = {};
-    ingKind = {}; ediMap = {}; prodCount = {};
+    ingKind = {}; ediMap = {}; prodCount = {}; nameIndex = {};
     mfdsProducts.forEach(function(p){
+      var nk = nameKey(p.k);
+      if (nk.length >= 2) (nameIndex[nk] = nameIndex[nk] || []).push(p);
       var k = p.n === "m" || p.n === "p" ? p.n : "";
       (p.r || []).forEach(function(ing){
         prodCount[ing] = (prodCount[ing] || 0) + 1;
@@ -990,14 +993,47 @@
     return best;
   }
 
-  // 업로드한 투약이력 한 행의 최종 판정: 약품코드(EDI)로 식약처 제품과 연결되면 제품 기준, 아니면 성분 기준
+  // 제품명(제형·용량 뗀 핵심글자) -> 식약처 제품 목록. 약품코드로 연결되지 않는 투약이력 행을 이름으로 찾는 데 쓴다.
+  // (식약처 목록 데이터는 약품코드가 비어 있는 제품이 많고, 심평원 표는 '자낙스'처럼 제형 없이 짧게 적기도 한다.)
+  var nameIndex = {};
+  function nameKey(name){
+    return normText(stripDosageForm(String(name || "").split("(")[0].replace(/\d.*$/, "").trim()));
+  }
+  function productsByName(name){
+    var key = nameKey(name);
+    var list = key.length >= 2 ? (nameIndex[key] || []) : [];
+    if (list.length > 1){
+      // 이름에 용량이 함께 적혀 있으면('…정0.25밀리그램') 같은 용량 제품만 남긴다
+      var want = productStrengths({ k: name });
+      if (want.length){
+        var same = list.filter(function(p){
+          var have = productStrengths(p);
+          return want.some(function(w){ return have.some(function(v){ return Math.abs(v - w) < 1e-9; }); });
+        });
+        if (same.length) list = same;
+      }
+      var live = list.filter(function(p){ return !p.c; });   // 허가취소 제품은 현행 제품이 있으면 뒤로
+      if (live.length) list = live;
+    }
+    return list;
+  }
+
+  // 업로드한 투약이력 한 행의 최종 판정: 약품코드(EDI)로 식약처 제품과 연결되면 제품 기준, 안 되면 제품명으로 찾고, 그래도 없으면 성분 기준.
+  // 이름으로 제품이 하나로 정해지면 product, 여럿이면(용량이 여러 개) candidates 로 돌려준다.
   function rowInfo(r){
-    var p = r.code && ediMap[r.code] ? ediMap[r.code] : null;
+    var p = r.code && ediMap[r.code] ? ediMap[r.code] : null, cands = null;
+    // 이름으로 찾은 제품은 '상세 보기'용이다. 이미 성분명으로 해당 판정된 행에만 쓰고, 이름이 같다는 이유만으로 해당 여부를 바꾸지 않는다.
+    if (!p && r.isMatch){
+      var byName = productsByName(r.product);
+      if (byName.length === 1) p = byName[0];
+      else if (byName.length > 1) cands = byName;
+    }
     return {
       product: p,
+      candidates: cands,
       kind: p ? productKind(p) : ingredientsKind(r.riskNames),
       isMatch: r.isMatch || !!p,
-      matched: r.matched.length ? r.matched : (p ? p.r : [])
+      matched: r.matched.length ? r.matched : (p ? p.r : (cands ? cands[0].r : []))
     };
   }
 
@@ -1566,7 +1602,7 @@
       var kind = info.isMatch ? info.kind : "";
       var tr = document.createElement("tr");
       if (info.isMatch) tr.className = "match";
-      var nameHtml = info.product
+      var nameHtml = info.product || info.candidates
         ? '<button type="button" class="linklike">' + escapeHtml(r.product) + '</button>'
         : escapeHtml(r.product);
       tr.innerHTML =
@@ -1577,7 +1613,28 @@
           ? '<span class="status-pill warn">해당</span>'
           : '<span class="status-pill ok">해당없음</span>') + "</td>";
       var btn = tr.querySelector("button.linklike");
-      if (btn) btn.addEventListener("click", function(){ openDetail(info.product); });
+      if (btn && info.product) btn.addEventListener("click", function(){ openDetail(info.product); });
+      else if (btn && info.candidates){
+        // 같은 이름의 제품이 여럿(용량·제형 다름): 이름 아래에 목록을 펼쳐 고르게 한다
+        var box = document.createElement("div");
+        box.className = "pick-list"; box.hidden = true;
+        info.candidates.slice().sort(function(a, b){
+          var sa = productStrengths(a)[0], sb = productStrengths(b)[0];
+          return (sa === undefined ? 1e12 : sa) - (sb === undefined ? 1e12 : sb) || (a.k || "").length - (b.k || "").length;   // 용량 오름차순
+        }).forEach(function(p){
+          var b = document.createElement("button");
+          b.type = "button"; b.className = "linklike " + kindClass(productKind(p));
+          b.textContent = (p.k || p.e) + (p.c ? " (허가취소)" : "");
+          b.addEventListener("click", function(){ openDetail(p); });
+          box.appendChild(b);
+        });
+        btn.parentNode.appendChild(box);
+        btn.setAttribute("aria-expanded", "false");
+        btn.addEventListener("click", function(){
+          box.hidden = !box.hidden;
+          btn.setAttribute("aria-expanded", box.hidden ? "false" : "true");
+        });
+      }
       resultsBody.appendChild(tr);
     });
   }
@@ -1921,27 +1978,34 @@
   var WEAK_CONF = 0.90;
   function isWeak(line){ var c = lineConf[line.trim()]; return typeof c === "number" && c < WEAK_CONF; }
 
-  // 약 이름 줄인지: 'OO정 5…', '이름 10mg', 9자리 약품코드 + 한글, 중 하나. ('처방전', '조제일자', 헤더 줄은 제외)
-  var DRUG_FORM_RE = /[가-힣a-z]{2,}(?:서방정|장용정|필름코팅정|구강붕해정|츄어블정|연질캡슐|경질캡슐|캡슐|시럽|과립|패취|패치|크림|연고|겔|환|정|액|주|산)\s*[(0-9]/;
-  var DRUG_STRENGTH_RE = /[가-힣a-z]{2,}\s*\d+(?:\.\d+)?\s*(?:밀리그램|밀리그람|mg|mcg|μg|µg)/;
-  var DRUG_CODE_RE = /(?:^|\D)\d{9}(?:\D|$)/;
-  function isDrugLine(line){
-    var s = line.normalize("NFKC").toLowerCase();
-    if (DRUG_FORM_RE.test(s) || DRUG_STRENGTH_RE.test(s)) return true;
-    return DRUG_CODE_RE.test(s) && (s.match(/[가-힣]/g) || []).length >= 3;
-  }
-
-  // 표의 한 행처럼 여러 칸이 한 줄로 읽혔을 때, 약 이름으로 보이는 조각(예: '로사르탄가정 50mg')만 골라 보여준다. 못 찾으면 줄 전체.
-  function drugSnippet(line){
-    var tokens = line.trim().split(/\s+/);
-    for (var i = 0; i < tokens.length; i++){
-      // 이름과 용량이 띄어 쓰였을 때('가나다라정 50mg')만 다음 칸을 붙인다. 이미 숫자가 있으면('…500밀리그램 1일') 붙이지 않는다.
-      var withNext = !/\d/.test(tokens[i]) && tokens[i + 1] && /^\d+(?:\.\d+)?\s*(?:밀리그램|밀리그람|mg|㎎|mcg|μg|µg)?$/i.test(tokens[i + 1]);
-      var s = tokens[i] + (withNext ? " " + tokens[i + 1] : "");
-      var f = s.normalize("NFKC").toLowerCase();
-      if (DRUG_FORM_RE.test(f) || DRUG_STRENGTH_RE.test(f)) return s;
-    }
-    return line.trim();
+  // 약 이름 칸 찾기. 줄이 아니라 '공백으로 나뉜 한 칸(단어)' 단위로 본다 — 심평원 표처럼 칸이 줄바꿈되면 한 행이
+  // 여러 줄('이름 … / 약품코드 …')로 쪼개져 읽히므로, 줄 단위로 판단하면 약 이름 없는 줄을 '못 읽음'으로 세거나 숫자 없는 줄의 약 이름을 놓친다.
+  // 약 이름 칸: '이름+제형'(티로파정, 스타빅현탁액, 뉴부틴서방정, 마리트롤주, 자낙스정0.25밀리그램, 이름(성분)) 또는 '이름 + 용량'(자낙스 0.25mg).
+  var NAME_FORMS_LONG = ["서방정","장용정","필름코팅정","구강붕해정","츄어블정","연질캡슐","경질캡슐","서방캡슐","캡슐","현탁액","시럽","주사액","내복액","점안액","과립","패취","패치","크림","연고","로션","좌제","엘릭서","스프레이","필름","주사"];
+  var NAME_FORMS_SHORT = ["정","액","주","산","환","겔"];   // 한 글자 제형은 앞에 3글자 이상 있어야 이름으로 본다('이번주', '일정'은 제외)
+  var STRENGTH_TOKEN_RE = /^\d+(?:\.\d+)?\s*(?:밀리그램|밀리그람|mg|mcg|μg|µg)$/;
+  function drugTokens(line){
+    var tokens = line.trim().split(/\s+/), out = [];
+    tokens.forEach(function(tok, i){
+      var f = tok.normalize("NFKC").toLowerCase();
+      var core = f.replace(/[(（].*$/, "").replace(/\d.*$/, "");      // '스틸녹스정10밀리그램(졸피뎀…)' -> '스틸녹스정'
+      var isName = false;
+      if (/^[가-힣a-z]+$/.test(core)){
+        NAME_FORMS_LONG.forEach(function(x){ if (!isName && core.length - x.length >= 2 && core.slice(-x.length) === x) isName = true; });
+        NAME_FORMS_SHORT.forEach(function(x){ if (!isName && core.length - x.length >= 3 && core.slice(-x.length) === x) isName = true; });
+      }
+      var text = tok;
+      if (!isName && /^[가-힣a-z]{2,}$/.test(core)){
+        // 제형 없이 용량이 붙은 이름: '자낙스0.25mg' 또는 '자낙스 0.25mg'
+        var glued = f.replace(/^[가-힣a-z]+/, "");
+        if (glued && STRENGTH_TOKEN_RE.test(glued)) isName = true;
+        else if (!glued && tokens[i + 1] && STRENGTH_TOKEN_RE.test(tokens[i + 1].normalize("NFKC").toLowerCase())){ isName = true; text = tok + " " + tokens[i + 1]; }
+      } else if (isName && !/\d/.test(f) && tokens[i + 1] && STRENGTH_TOKEN_RE.test(tokens[i + 1].normalize("NFKC").toLowerCase())){
+        text = tok + " " + tokens[i + 1];                           // '가나다라정 50mg'
+      }
+      if (isName) out.push({ text: text });
+    });
+    return out;
   }
 
   // 이 줄이 운전주의 약 결과(hit)가 설명하는 줄인가
@@ -1986,31 +2050,33 @@
     return key + form + (m ? " " + strengthLabel(m[2], m[3]) : "");
   }
 
-  // 읽은 글자를 줄 단위로 살펴 {ok: 목록에 없는 약으로 확인, unknown: 약 이름처럼 보이지만 확인 못 한 줄, weakDrug: 흐리게 읽힌 약 줄 수}를 만든다.
+  // 읽은 글자를 살펴 {ok: 목록에 없는 약으로 확인, unknown: 약 이름 칸인데 확인 못 한 것, weakDrug: 흐리게 읽힌 약 칸 수}를 만든다.
   function analyzeLines(raw, hits){
     var res = { ok: [], unknown: [], weakDrug: 0, readLines: 0 };
-    var seenKey = {};
+    var seenKey = {}, seenUnk = {};
     String(raw).split(/\r?\n/).forEach(function(line){
       var t = line.trim();
       if (!t) return;
-      var n = normText(t);
-      if (n.length < 2) return;
+      if (normText(t).length < 2) return;
       res.readLines++;
-      if (!isDrugLine(t)) return;
       var weak = isWeak(t);
-      if (weak) res.weakDrug++;
-      if (hits.some(function(h){ return lineMentionsHit(n, h); })) return;   // 운전주의 약 카드가 설명하는 줄
-      if (!allNames) return;                                                    // 색인을 못 불러왔으면 구분하지 않는다
-      var found = matchAllNames(n);
-      if (found.length){
-        found.forEach(function(c){
-          if (seenKey[c.key]) return;
-          seenKey[c.key] = 1;
-          res.ok.push({ name: displayName(t, c.key), ing: ingLabel(allNames.n[c.key]), weak: weak });
-        });
-      } else {
-        res.unknown.push({ line: t, weak: weak });
-      }
+      drugTokens(t).forEach(function(d){
+        var dn = normText(d.text);
+        if (weak) res.weakDrug++;
+        if (hits.some(function(h){ return lineMentionsHit(dn, h); })) return;   // 운전주의 약 카드가 설명하는 칸
+        if (!allNames) return;                                                    // 색인을 못 불러왔으면 구분하지 않는다
+        var found = matchAllNames(dn);
+        if (found.length){
+          found.forEach(function(c){
+            if (seenKey[c.key]) return;
+            seenKey[c.key] = 1;
+            res.ok.push({ name: displayName(d.text, c.key), ing: ingLabel(allNames.n[c.key]), weak: weak });
+          });
+        } else if (!seenUnk[dn]){
+          seenUnk[dn] = 1;
+          res.unknown.push({ name: d.text, line: t, weak: weak });
+        }
+      });
     });
     return res;
   }
@@ -2107,8 +2173,7 @@
       ul.appendChild(plainRow("ok", o.name, (o.ing ? o.ing + " · " : "") + "목록에 없는 약으로 확인" + (o.weak ? " · 흐리게 읽혔어요" : "")));
     });
     an.unknown.forEach(function(u){
-      var snip = drugSnippet(u.line);
-      var shown = snip.length > 42 ? snip.slice(0, 42) + "…" : snip;
+      var shown = u.name.length > 42 ? u.name.slice(0, 42) + "…" : u.name;
       ul.appendChild(plainRow("unk", "‘" + shown + "’", (u.weak ? "흐리게 읽혔고 " : "") + "약 이름으로 확인하지 못했어요", u.line));
     });
     ocrResults.appendChild(ul);
