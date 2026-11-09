@@ -1642,9 +1642,11 @@
 
   // 처방전에 상품명 뒤에 용량이 적혀 있으면(예: 삼진디아제팜정 5mg) 같은 용량의 제품만 골라 준다.
   // 용량을 못 읽었거나 일치하는 제품이 없으면 고르지 않고 전부 보여준다. 고른 경우에도 나머지는 `others`로 남겨 둔다.
-  var STRENGTH_UNIT = "(밀리그램|밀리그람|마이크로그램|mg|mcg|μg|µg|ug|그램|g)";
-  var TEXT_STRENGTH_RE = new RegExp("^([^0-9.]{0,4})(\\d+(?:\\.\\d+)?)" + STRENGTH_UNIT + "(?![a-z])");
-  var NAME_STRENGTH_RE = new RegExp("((?:\\d+(?:\\.\\d+)?/)*\\d+(?:\\.\\d+)?)\\s*" + STRENGTH_UNIT + "(?![a-z])", "g");
+  // 'g'만 뒤에 영문자가 오면 용량이 아니다('5 Gabapentin' → '5g'). 나머지 단위는 뒤에 글자가 바로 붙어도 용량으로 본다:
+  // 화면·사진을 읽으면 '5밀리그람Diazepam'처럼 띄어쓰기 없이 붙어 나오는 일이 많다.
+  var STRENGTH_UNIT = "(밀리그램|밀리그람|마이크로그램|mg|mcg|μg|µg|ug|그램|g(?![a-z]))";
+  var TEXT_STRENGTH_RE = new RegExp("^([^0-9.]{0,4})(\\d+(?:\\.\\d+)?)" + STRENGTH_UNIT);
+  var NAME_STRENGTH_RE = new RegExp("((?:\\d+(?:\\.\\d+)?/)*\\d+(?:\\.\\d+)?)\\s*" + STRENGTH_UNIT, "g");
   function unitToMg(u){
     if (u === "mg" || u === "밀리그램" || u === "밀리그람") return 1;
     if (u === "g" || u === "그램") return 1000;
@@ -1769,6 +1771,16 @@
     });
     hits.forEach(function(h){ pickByStrength(h, rawLines); });
 
+    // 같은 약이 상품명 카드와 성분 카드로 두 번 나오지 않게 한다(심평원 조회 화면처럼 제품명과 성분명이 한 줄에 같이 있는 경우).
+    // 정확히 일치한 상품명 카드의 제품에 든 위험 성분은, 그 성분 카드를 따로 보여주지 않는다(성분은 상품명 카드 안에 표시).
+    var covered = {};
+    hits.forEach(function(h){
+      if (h.type === "brand" && !h.fuzzy) h.prods.concat(h.others || []).forEach(function(p){ (p.r || []).forEach(function(r){ covered[r] = 1; }); });
+    });
+    hits = hits.filter(function(h){
+      return h.type === "brand" || !(h.eng || []).length || !h.eng.every(function(r){ return covered[r]; });
+    });
+
     hits.sort(function(a, b){
       return (rank(b.kind) - rank(a.kind)) || ((a.fuzzy ? 1 : 0) - (b.fuzzy ? 1 : 0)) || (a.type < b.type ? -1 : 1);
     });
@@ -1810,6 +1822,8 @@
       if (h.type === "brand"){
         var first = prods[0] ? (prods[0].k || prods[0].e) : "";
         meta = first + (prods.length > 1 ? " 외 " + (prods.length - 1) + "건" : "");
+        var ing0 = prods[0] && prods[0].r && prods[0].r.length ? prods[0].r.join(", ") : "";
+        if (ing0) meta += " · " + ing0;
         if (h.picked) meta += " — 처방전의 " + h.picked + " 용량으로 골랐어요";
       } else {
         meta = (h.eng[0] || h.label) + " 성분";
