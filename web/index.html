@@ -518,6 +518,42 @@
   .result-note{font-size:0.78rem;line-height:1.55;color:var(--text-muted);padding:0 4px;}
   .result-msg{font-size:0.88rem;line-height:1.6;color:var(--text-muted);background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;}
 
+  /* 결과 요약(상태 문구 + 개수 칩)과 '읽은 약' 줄 */
+  .sum-box{display:flex;flex-direction:column;gap:8px;}
+  .state-banner{border-radius:12px;padding:11px 13px;font-size:0.9rem;line-height:1.55;border:1px solid;}
+  .state-banner b{font-weight:700;}
+  .state-banner .sub{display:block;margin-top:4px;font-size:0.8rem;opacity:.92;}
+  .state-banner.ok{background:var(--ok-bg);border-color:var(--ok-border);color:var(--ok-text);}
+  .state-banner.danger{background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn-text);}
+  .state-banner.warn{background:#FAEEDA;border-color:#FAC775;color:#633806;}
+  .state-banner.bad{background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn-text);}
+  .state-banner.neutral{background:var(--surface);border-color:var(--border);color:var(--text-muted);}
+  :root[data-theme="dark"] .state-banner.warn{background:#3A2E12;border-color:#6B5320;color:#F3D08A;}
+  @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .state-banner.warn{background:#3A2E12;border-color:#6B5320;color:#F3D08A;} }
+  .state-banner .retake{
+    margin-top:8px;display:inline-flex;align-items:center;gap:6px;background:var(--accent);color:var(--on-accent);
+    border:0;border-radius:9px;padding:8px 14px;font-size:0.86rem;font-weight:700;
+  }
+  .sum-chips{display:flex;flex-wrap:wrap;gap:6px;}
+  .sum-chip{font-size:0.78rem;font-weight:600;background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:2px 10px;color:var(--text-muted);}
+  .sum-chip.hit{color:var(--psy);border-color:currentColor;}
+  .sum-chip.ok{color:var(--ok-text);}
+  .sum-chip.unk{color:#8a5a12;border-color:#BA7517;}
+  .res-head{font-size:0.8rem;font-weight:700;color:var(--text-muted);margin:8px 2px 0;}
+  .res-item.plain{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;}
+  .res-item.unk{border-color:#BA7517;}
+  .res-ic{
+    flex:none;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    font-size:0.8rem;font-weight:700;margin-top:1px;
+  }
+  .res-ic.ok{background:var(--ok-bg);color:var(--ok-text);}
+  .res-ic.unk{background:#FAEEDA;color:#633806;}
+  .res-plain-t{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1;}
+  .res-plain-name{font-size:1rem;font-weight:700;word-break:break-all;}
+  .fix-btn{
+    align-self:flex-start;margin-top:4px;background:transparent;border:1px solid #BA7517;color:#8a5a12;
+    border-radius:7px;padding:3px 10px;font-size:0.8rem;font-weight:700;
+  }
   .tabbar{display:none;}
   @media (max-width:767px){
     body{padding-inline:16px;padding-block:18px calc(96px + env(safe-area-inset-bottom));}
@@ -635,10 +671,9 @@
     </div>
     <div id="photoError" class="error-box" role="alert" hidden></div>
 
-    <div class="sum-grid" id="ocrSummary" role="group" aria-label="결과 요약" hidden>
-      <div class="sum-tile kind-m"><span class="sum-label"><i></i>마약</span><span class="sum-num" id="sumM">0</span></div>
-      <div class="sum-tile kind-p"><span class="sum-label"><i></i>향정</span><span class="sum-num" id="sumP">0</span></div>
-      <div class="sum-tile kind-o"><span class="sum-label"><i></i>그 외</span><span class="sum-num" id="sumO">0</span></div>
+    <div class="sum-box" id="ocrSummary" hidden>
+      <div class="state-banner" id="ocrBanner" role="status"></div>
+      <div class="sum-chips" id="ocrChips" aria-label="결과 요약"></div>
     </div>
 
     <div id="ocrResults" class="ocr-results"></div>
@@ -1557,9 +1592,9 @@
   var photoLines = document.getElementById("photoLines");
   var ocrSummary = document.getElementById("ocrSummary");
   var ocrDetails = document.getElementById("ocrDetails");
-  var sumM = document.getElementById("sumM");
-  var sumP = document.getElementById("sumP");
-  var sumO = document.getElementById("sumO");
+  var ocrBanner = document.getElementById("ocrBanner");
+  var ocrChips = document.getElementById("ocrChips");
+  var lastSource = "text";   // 'photo'(사진·캡처에서 읽음) | 'text'(직접 입력·붙여넣기)
   var hasResult = false;
   var photoProgress = document.getElementById("photoProgress");
   var photoBar = document.getElementById("photoBar");
@@ -1863,17 +1898,233 @@
     ocrResults.appendChild(p);
   }
 
-  function renderRecognition(hits){
-    ocrResults.textContent = "";
-    if (!hits.length){
-      ocrSummary.hidden = true;
-      resMsg("일치하는 항목을 찾지 못했어요. 글자를 직접 고쳐서 다시 대조해 보세요. 목록에 없다고 해서 안전을 보장하는 것은 아니에요.");
-      return;
+  // ---- 읽은 줄 확인: 운전주의 약 / 목록에 없는 약으로 확인 / 확인 못 한 줄을 구분한다 ----
+  // '결과 없음'이 정말 없는 건지 못 읽은 건지 알 수 있도록, 읽은 줄 중 약 이름처럼 보이는 줄마다 상태를 보여준다.
+  // 전체 약 이름 색인(all_names.json, 위험 제품 제외)은 처음 대조할 때만 불러온다.
+  var allNames = null, allNamesLoading = null;
+  function loadAllNames(){
+    if (allNames) return Promise.resolve(allNames);
+    if (allNamesLoading) return allNamesLoading;
+    allNamesLoading = fetch("all_names.json")
+      .then(function(res){ if (!res.ok) throw new Error("HTTP " + res.status); return res.json(); })
+      .then(function(d){
+        allNames = { keys: Object.keys(d.n).sort(function(a, b){ return b.length - a.length; }), n: d.n, i: d.i };
+        return allNames;
+      })
+      .catch(function(e){ console.warn("전체 약 이름 색인을 불러오지 못했습니다", e); allNamesLoading = null; return null; });
+    return allNamesLoading;
+  }
+
+  // 사진에서 읽은 줄 글자 -> 신뢰도(0~1). 사용자가 글자를 고치면 맞는 줄이 없어 표시가 사라진다.
+  var lineConf = {};
+  // 가상 사진 측정: 또렷한 줄 0.95~1.0, 글자가 깨져 읽힌 줄 0.84~0.89, 심하게 깨진 줄 0.5~0.65 → 0.90 미만이면 '흐리게 읽힘'
+  var WEAK_CONF = 0.90;
+  function isWeak(line){ var c = lineConf[line.trim()]; return typeof c === "number" && c < WEAK_CONF; }
+
+  // 약 이름 줄인지: 'OO정 5…', '이름 10mg', 9자리 약품코드 + 한글, 중 하나. ('처방전', '조제일자', 헤더 줄은 제외)
+  var DRUG_FORM_RE = /[가-힣a-z]{2,}(?:서방정|장용정|필름코팅정|구강붕해정|츄어블정|연질캡슐|경질캡슐|캡슐|시럽|과립|패취|패치|크림|연고|겔|환|정|액|주|산)\s*[(0-9]/;
+  var DRUG_STRENGTH_RE = /[가-힣a-z]{2,}\s*\d+(?:\.\d+)?\s*(?:밀리그램|밀리그람|mg|mcg|μg|µg)/;
+  var DRUG_CODE_RE = /(?:^|\D)\d{9}(?:\D|$)/;
+  function isDrugLine(line){
+    var s = line.normalize("NFKC").toLowerCase();
+    if (DRUG_FORM_RE.test(s) || DRUG_STRENGTH_RE.test(s)) return true;
+    return DRUG_CODE_RE.test(s) && (s.match(/[가-힣]/g) || []).length >= 3;
+  }
+
+  // 표의 한 행처럼 여러 칸이 한 줄로 읽혔을 때, 약 이름으로 보이는 조각(예: '로사르탄가정 50mg')만 골라 보여준다. 못 찾으면 줄 전체.
+  function drugSnippet(line){
+    var tokens = line.trim().split(/\s+/);
+    for (var i = 0; i < tokens.length; i++){
+      // 이름과 용량이 띄어 쓰였을 때('가나다라정 50mg')만 다음 칸을 붙인다. 이미 숫자가 있으면('…500밀리그램 1일') 붙이지 않는다.
+      var withNext = !/\d/.test(tokens[i]) && tokens[i + 1] && /^\d+(?:\.\d+)?\s*(?:밀리그램|밀리그람|mg|㎎|mcg|μg|µg)?$/i.test(tokens[i + 1]);
+      var s = tokens[i] + (withNext ? " " + tokens[i + 1] : "");
+      var f = s.normalize("NFKC").toLowerCase();
+      if (DRUG_FORM_RE.test(f) || DRUG_STRENGTH_RE.test(f)) return s;
     }
-    var cnt = { m: 0, p: 0, o: 0 };
-    hits.forEach(function(h){ cnt[h.kind === "m" ? "m" : h.kind === "p" ? "p" : "o"]++; });
-    sumM.textContent = cnt.m; sumP.textContent = cnt.p; sumO.textContent = cnt.o;
+    return line.trim();
+  }
+
+  // 이 줄이 운전주의 약 결과(hit)가 설명하는 줄인가
+  function lineMentionsHit(n, h){
+    if (!h.key) return false;
+    if (n.indexOf(h.key) !== -1) return true;
+    return !!h.fuzzy && approxMinEdits(n, h.key, h.key.length >= 8 ? 2 : 1) <= (h.key.length >= 8 ? 2 : 1);
+  }
+
+  // 전체 약 이름 색인에서 줄 속 상품명 핵심글자를 찾는다(뒤에 제형이나 숫자가 와야 함). 더 긴 일치에 겹치는 짧은 일치는 버린다.
+  function matchAllNames(n){
+    var cand = [];
+    for (var k = 0; k < allNames.keys.length; k++){
+      var key = allNames.keys[k], from = 0, i;
+      while ((i = n.indexOf(key, from)) !== -1){
+        var rest = n.slice(i + key.length, i + key.length + 8);
+        if (/^\d/.test(rest) || DOSAGE_FORMS.some(function(f){ return rest.indexOf(f) === 0; })){
+          cand.push({ key: key, start: i, end: i + key.length });
+          break;
+        }
+        from = i + 1;
+      }
+    }
+    return cand.filter(function(c){
+      return !cand.some(function(o){ return o !== c && o.key.length > c.key.length && o.start <= c.start && o.end >= c.end; });
+    });
+  }
+  function ingLabel(idx){
+    var seen = {}, list = [];
+    [].concat(idx).forEach(function(i){
+      var b = baseIngredients(allNames.i[i]).replace(/\//g, " / ");
+      if (b && !seen[b]){ seen[b] = 1; list.push(b); }
+    });
+    return list.length ? list[0] + (list.length > 1 ? " 등" : "") : "";
+  }
+  // 화면에 보일 이름: 핵심글자 + 제형 + (뒤에 적힌 용량)
+  function displayName(line, key){
+    var n = line.normalize("NFKC").toLowerCase().replace(/[^0-9a-zㄱ-ㆎ가-힣.μµ]/g, "");
+    var pos = n.indexOf(key), rest = pos === -1 ? "" : n.slice(pos + key.length), form = "";
+    DOSAGE_FORMS.forEach(function(f){ if (!form && rest.indexOf(f) === 0) form = f; });
+    var m = TEXT_STRENGTH_RE.exec(rest);
+    return key + form + (m ? " " + strengthLabel(m[2], m[3]) : "");
+  }
+
+  // 읽은 글자를 줄 단위로 살펴 {ok: 목록에 없는 약으로 확인, unknown: 약 이름처럼 보이지만 확인 못 한 줄, weakDrug: 흐리게 읽힌 약 줄 수}를 만든다.
+  function analyzeLines(raw, hits){
+    var res = { ok: [], unknown: [], weakDrug: 0, readLines: 0 };
+    var seenKey = {};
+    String(raw).split(/\r?\n/).forEach(function(line){
+      var t = line.trim();
+      if (!t) return;
+      var n = normText(t);
+      if (n.length < 2) return;
+      res.readLines++;
+      if (!isDrugLine(t)) return;
+      var weak = isWeak(t);
+      if (weak) res.weakDrug++;
+      if (hits.some(function(h){ return lineMentionsHit(n, h); })) return;   // 운전주의 약 카드가 설명하는 줄
+      if (!allNames) return;                                                    // 색인을 못 불러왔으면 구분하지 않는다
+      var found = matchAllNames(n);
+      if (found.length){
+        found.forEach(function(c){
+          if (seenKey[c.key]) return;
+          seenKey[c.key] = 1;
+          res.ok.push({ name: displayName(t, c.key), ing: ingLabel(allNames.n[c.key]), weak: weak });
+        });
+      } else {
+        res.unknown.push({ line: t, weak: weak });
+      }
+    });
+    return res;
+  }
+
+  function setBanner(kind, main, sub, retake){
+    ocrBanner.className = "state-banner " + kind;
+    ocrBanner.textContent = "";
+    var m = document.createElement("span");
+    m.innerHTML = main;
+    ocrBanner.appendChild(m);
+    if (sub){ var s = document.createElement("span"); s.className = "sub"; s.textContent = sub; ocrBanner.appendChild(s); }
+    if (retake){
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "retake";
+      b.textContent = "다시 찍기";
+      b.addEventListener("click", function(){ photoCamera.click(); });
+      ocrBanner.appendChild(b);
+    }
+  }
+  function chip(cls, text){
+    var c = document.createElement("span");
+    c.className = "sum-chip " + cls; c.textContent = text;
+    ocrChips.appendChild(c);
+  }
+  // 결과 문구 세 단계 + 개수 칩. 반환: 읽은 약이 하나도 없으면 true
+  function renderSummary(hits, an){
+    var risk = hits.length, ok = an.ok.length, unk = an.unknown.length, total = risk + ok + unk;
+    var photo = lastSource === "photo";
+    ocrChips.textContent = "";
     ocrSummary.hidden = false;
+    if (!total){
+      if (photo){
+        setBanner("bad", an.readLines <= 1 ? "글자를 거의 읽지 못했어요. 더 가까이, 밝은 곳에서 글자가 똑바로 서게 다시 찍어 주세요." :
+          "약 이름으로 보이는 줄을 찾지 못했어요. 약 이름이 잘 보이게 다시 찍거나, 아래 ‘인식된 글자 보기·수정’에서 직접 입력해 주세요.", "", true);
+      } else {
+        setBanner("neutral", "약 이름으로 보이는 줄을 찾지 못했어요. 글자를 직접 고쳐서 다시 대조해 보세요. 목록에 없다고 해서 안전을 보장하는 것은 아니에요.");
+      }
+      return true;
+    }
+    chip("hit", "해당 " + risk);
+    if (allNames){ chip("ok", "확인됨 " + ok); if (unk) chip("unk", "못 읽음 " + unk); }
+    var weakNote = an.weakDrug ? " 흐리게 읽힌 줄 " + an.weakDrug + "개는 한 번 더 확인해 주세요." : "";
+    if (!allNames){
+      setBanner("warn", "운전주의 성분이 든 약 <b>" + risk + "개</b>를 찾았어요.", "약 이름 확인 데이터를 불러오지 못해, 목록에 없는 약은 구분하지 못했어요. 읽지 못한 약은 표시되지 않아요.");
+    } else if (unk){
+      setBanner("warn", "약 이름 " + total + "개 중 <b>" + unk + "개는 확인하지 못했어요.</b>" + (risk ? " 운전주의 성분이 든 약 " + risk + "개는 찾았어요." : ""),
+        "해당 없음이라고 단정할 수 없어요. 아래 표시된 줄을 확인해 주세요.");
+    } else if (risk){
+      setBanner("danger", "읽은 약 " + total + "개를 모두 확인했어요. <b>운전주의 성분이 든 약이 " + risk + "개 있어요.</b>", "참고용이에요. 처방전 약과 개수가 같은지 확인해 주세요." + weakNote);
+    } else {
+      setBanner("ok", "읽은 약 <b>" + total + "개를 모두 확인</b>했어요. 운전주의 성분이 든 약은 없어요.", "참고용이에요. 처방전 약과 개수가 같은지 확인해 주세요." + weakNote);
+    }
+    return false;
+  }
+
+  // '고치기': 인식된 글자 칸을 열고 그 줄을 선택해 바로 고칠 수 있게 한다.
+  function fixLine(line){
+    ocrDetails.open = true;
+    var v = ocrText.value, i = v.indexOf(line);
+    ocrText.focus();
+    if (i !== -1) ocrText.setSelectionRange(i, i + line.length);
+    ocrDetails.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  function plainRow(kind, name, sub, fixText){
+    var li = document.createElement("li");
+    li.className = "res-item plain " + kind;
+    var ic = document.createElement("span");
+    ic.className = "res-ic " + kind; ic.setAttribute("aria-hidden", "true");
+    ic.textContent = kind === "ok" ? "✓" : "?";
+    var t = document.createElement("span");
+    t.className = "res-plain-t";
+    var n = document.createElement("span"); n.className = "res-plain-name"; n.textContent = name;
+    var s = document.createElement("span"); s.className = "res-meta"; s.textContent = sub;
+    t.appendChild(n); t.appendChild(s);
+    if (fixText){
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "fix-btn"; b.textContent = "고치기";
+      b.addEventListener("click", function(){ fixLine(fixText); });
+      t.appendChild(b);
+    }
+    li.appendChild(ic); li.appendChild(t);
+    return li;
+  }
+  function appendOtherRows(an, hasRisk){
+    if (!an.ok.length && !an.unknown.length) return;
+    if (hasRisk){
+      var h = document.createElement("p");
+      h.className = "res-head"; h.textContent = "그 밖에 읽은 약";
+      ocrResults.appendChild(h);
+    }
+    var ul = document.createElement("ul");
+    ul.className = "res-list";
+    an.ok.forEach(function(o){
+      ul.appendChild(plainRow("ok", o.name, (o.ing ? o.ing + " · " : "") + "목록에 없는 약으로 확인" + (o.weak ? " · 흐리게 읽혔어요" : "")));
+    });
+    an.unknown.forEach(function(u){
+      var snip = drugSnippet(u.line);
+      var shown = snip.length > 42 ? snip.slice(0, 42) + "…" : snip;
+      ul.appendChild(plainRow("unk", "‘" + shown + "’", (u.weak ? "흐리게 읽혔고 " : "") + "약 이름으로 확인하지 못했어요", u.line));
+    });
+    ocrResults.appendChild(ul);
+  }
+
+  function renderRecognition(hits, raw){
+    ocrResults.textContent = "";
+    var an = analyzeLines(raw || "", hits);
+    var empty = renderSummary(hits, an);
+    if (empty) return;
+    if (!hits.length){ appendOtherRows(an, false); return; }
+    if (an.ok.length || an.unknown.length){
+      var rh = document.createElement("p");
+      rh.className = "res-head"; rh.textContent = "운전주의 성분이 든 약";
+      ocrResults.appendChild(rh);
+    }
 
     var ul = document.createElement("ul");
     ul.className = "res-list";
@@ -1976,16 +2227,25 @@
       ul.appendChild(li);
     });
     ocrResults.appendChild(ul);
+    appendOtherRows(an, true);
   }
 
-  function runMatch(){
+  var matchSeq = 0;
+  // source: 'photo'(사진·캡처에서 읽은 글자) | 'text'(직접 입력·붙여넣기·대조하기 버튼). 버튼 클릭은 Event가 넘어오므로 'text'로 본다.
+  function runMatch(source){
+    lastSource = source === "photo" ? "photo" : "text";
     var raw = ocrText.value;
     if (!raw.trim()){ resMsg("사진을 올리거나 약 이름을 입력해 주세요."); return; }
     if (mfdsLoadState === "loading"){ resMsg("제품 데이터를 불러오는 중이에요. 잠시 후 다시 눌러 주세요."); return; }
     if (mfdsLoadState === "error"){ resMsg("제품 데이터를 불러오지 못해 상품명 대조를 할 수 없어요. 페이지를 새로 고쳐 주세요."); return; }
     if (!recIndex) buildRecIndex();
     resMsg("대조하는 중…");
-    setTimeout(function(){ renderRecognition(recognize(raw)); }, 30);   // '대조하는 중…'이 먼저 그려지도록
+    var my = ++matchSeq;
+    // 전체 약 이름 색인을 처음 쓸 때만 내려받는다. 못 불러와도(null) 운전주의 약 결과는 그대로 보여준다.
+    Promise.all([loadAllNames(), new Promise(function(r){ setTimeout(r, 30); })]).then(function(){
+      if (my !== matchSeq) return;   // 그 사이 다시 대조했으면 이 결과는 버린다
+      renderRecognition(recognize(raw), raw);
+    });
   }
   ocrMatchBtn.addEventListener("click", runMatch);
   ocrText.addEventListener("keydown", function(e){ if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) runMatch(); });
@@ -2179,7 +2439,14 @@
       cv = rotateCanvas(cv, 0, 1200);
       result = await service.recognize(canvasPixels(cv), { detection: { maxSideLength: 960 } });
     }
-    return { text: service.processRecognition(result).text.trim(), rotated: deg, canvas: cv };
+    var proc = service.processRecognition(result);
+    // 줄별 신뢰도: 줄을 이루는 조각들의 글자 수 가중 평균(C: 흐리게 읽힌 줄 표시에 쓴다)
+    var lineInfo = (proc.lines || []).map(function(parts){
+      var chars = 0, sum = 0;
+      parts.forEach(function(r){ var n = Math.max(1, (r.text || "").length); chars += n; sum += n * (r.confidence || 0); });
+      return { text: parts.map(function(r){ return r.text; }).join(" ").trim(), conf: chars ? sum / chars : 0 };
+    });
+    return { text: proc.text.trim(), lines: lineInfo, rotated: deg, canvas: cv };
   }
 
   // 사진 한 장 또는 여러 장(FileList). 심평원 조회 화면은 처방기관 이름을 눌러야 약 목록이 열려서, 기관마다 캡처한 여러 장을 한 번에 읽는다.
@@ -2201,6 +2468,7 @@
     photoCard.hidden = false;
     showView("result");
     var texts = [], failed = 0, rotatedCount = 0, lastRotated = 0;
+    lineConf = {};
     try {
       for (var i = 0; i < files.length; i++){
         photoPrefix = many ? "사진 " + (i + 1) + "/" + files.length + " · " : "";
@@ -2208,6 +2476,7 @@
         try {
           var read = await readWithPaddle(files[i]);
           if (read.text) texts.push(read.text);
+          (read.lines || []).forEach(function(l){ if (l.text) lineConf[l.text] = l.conf; });
           if (read.rotated){
             rotatedCount++; lastRotated = read.rotated;
             if (!many){
@@ -2243,9 +2512,13 @@
         (failed ? " · " + failed + "장은 읽지 못했어요" : "");
       if (!text){
         ocrDetails.open = true;
-        showPhotoError("글자를 읽지 못했어요. 글자가 똑바로 서 있는 방향으로, 더 밝고 가까이에서 다시 찍어 보거나 아래 ‘인식된 글자 보기·수정’ 칸에 약 이름을 직접 입력해 주세요.");
+        lastSource = "photo";
+        ocrChips.textContent = "";
+        ocrSummary.hidden = false;
+        setBanner("bad", "글자를 거의 읽지 못했어요. 더 가까이, 밝은 곳에서 글자가 똑바로 서게 다시 찍어 주세요.",
+          "또는 아래 ‘인식된 글자 보기·수정’ 칸에 약 이름을 직접 입력해 주세요.", true);
       } else {
-        runMatch();
+        runMatch("photo");
       }
     } catch (err) {
       console.error(err);
