@@ -539,6 +539,12 @@
   .sum-chip.hit{color:var(--psy);border-color:currentColor;}
   .sum-chip.ok{color:var(--ok-text);}
   .sum-chip.unk{color:#8a5a12;border-color:#BA7517;}
+  .pw-card{display:flex;flex-direction:column;gap:8px;border:1px solid var(--accent);border-radius:12px;padding:12px;background:var(--accent-soft);}
+  .pw-title{font-size:0.96rem;font-weight:700;color:var(--accent-strong);}
+  .pw-row{display:flex;gap:8px;}
+  .pw-row input{flex:1;min-width:0;background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:11px 14px;font-size:1rem;font-family:inherit;letter-spacing:0.08em;}
+  .pw-row input:focus{outline:2px solid var(--accent);outline-offset:1px;}
+  .pw-err{font-size:0.84rem;color:var(--warn-text);font-weight:600;}
   .file-chip{display:flex;align-items:center;gap:6px;font-size:0.82rem;color:var(--text-muted);padding:0 4px;word-break:break-all;}
   .res-row.static{cursor:default;}
   .pick-list{display:flex;flex-direction:column;gap:5px;margin-top:6px;font-size:0.84rem;}
@@ -727,6 +733,16 @@
           <span class="fname" id="dzFname" hidden></span>
           <input id="fileInput" type="file" accept=".xlsx,.xls">
         </label>
+        <div class="pw-card" id="pwCard" hidden>
+          <p class="pw-title">이 파일은 비밀번호가 걸려 있어요</p>
+          <p class="method-sub">심평원 투약이력 엑셀의 파일 비밀번호는 <b>생년월일 8자리 숫자</b>예요(예: 19800101). 심평원 로그인 비밀번호가 아니에요.</p>
+          <div class="pw-row">
+            <input type="password" id="pwInput" inputmode="numeric" autocomplete="off" placeholder="생년월일 8자리" maxlength="64" aria-label="파일 비밀번호">
+            <button type="button" class="primary" id="pwOpen">열기</button>
+          </div>
+          <p class="pw-err" id="pwErr" role="alert" hidden></p>
+          <p class="search-note">비밀번호는 이 브라우저 안에서 파일을 여는 데만 쓰고, 저장하거나 서버로 보내지 않아요.</p>
+        </div>
       </div>
 
       <button type="button" class="method-card method-btn" id="methodCapture">
@@ -1547,9 +1563,14 @@
     dzText.hidden = true;
 
     var reader = new FileReader();
-    reader.onload = function(e){
+    reader.onload = function(e){ openWorkbookBytes(new Uint8Array(e.target.result), file.name); };
+    reader.onerror = function(){ showFileError("파일을 읽을 수 없습니다."); };
+    reader.readAsArrayBuffer(file);
+  }
+
+  // 엑셀 바이트(비밀번호가 있었다면 푼 뒤) -> 표 해석 -> 결과 화면
+  function parseWorkbook(data, name){
       try{
-        var data = new Uint8Array(e.target.result);
         var wb = XLSX.read(data, {type:"array"});
         var ws = wb.Sheets[wb.SheetNames[0]];
         var rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:""});
@@ -1595,18 +1616,185 @@
         }
 
         lastRows = parsed;
-        fileNameLabel.textContent = file.name;
+        fileNameLabel.textContent = name;
         renderTable();
         searchIndex = buildSearchIndex();
         if (quickInput.value.trim()) renderLive();
         showView("excel");   // 파일을 읽으면 결과 화면으로 바뀌어, 처리가 끝났고 결과가 어떤지 바로 보인다
       } catch(err){
-        showFileError("파일을 읽는 중 오류가 발생했습니다: " + err.message);
+        if (/password/i.test(err.message || "")) showFileError("이 파일의 비밀번호 방식(옛 xls 형식)은 아직 지원하지 않아요. 엑셀에서 비밀번호를 해제해 저장한 뒤 다시 올려 주세요.");
+        else showFileError("파일을 읽는 중 오류가 발생했습니다: " + err.message);
       }
-    };
-    reader.onerror = function(){ showFileError("파일을 읽을 수 없습니다."); };
-    reader.readAsArrayBuffer(file);
   }
+
+  // ---- 비밀번호가 걸린 엑셀(Office 표준 암호화) 풀기 ----
+  // 심평원 투약이력 엑셀은 확장자가 .xls 여도 실제로는 xlsx 를 ECMA-376 'Standard' 방식(AES-128, SHA-1)으로 감싼 파일이다(2026-11 PC·폰 다운로드 둘 다 확인).
+  // 비밀번호는 이 브라우저 안에서 열쇠를 만드는 데만 쓰고 저장·전송하지 않는다. 컨테이너(CFB)는 SheetJS 에 들어 있는 CFB 로 읽고,
+  // SHA-1 은 아래 작은 구현(5만 번 반복이라 동기 함수가 빠름), AES 는 브라우저 내장 Web Crypto 를 쓴다.
+  var pwCard = document.getElementById("pwCard");
+  var pwInput = document.getElementById("pwInput");
+  var pwOpen = document.getElementById("pwOpen");
+  var pwErr = document.getElementById("pwErr");
+  var pendingEncrypted = null;   // {info, pkg, name} — 비밀번호를 기다리는 파일
+
+  var CFB_SIG = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+  function isCfb(u8){ return u8.length > 8 && CFB_SIG.every(function(b, i){ return u8[i] === b; }); }
+  function toU8(x){ return x instanceof Uint8Array ? x : new Uint8Array(x); }
+  function le32(b, o){ return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0; }
+  function concatU8(a, b){ var o = new Uint8Array(a.length + b.length); o.set(a, 0); o.set(b, a.length); return o; }
+  function utf16le(str){
+    var o = new Uint8Array(str.length * 2);
+    for (var i = 0; i < str.length; i++){ var c = str.charCodeAt(i); o[2 * i] = c & 255; o[2 * i + 1] = c >> 8; }
+    return o;
+  }
+
+  // SHA-1 (FIPS 180-4). 입력·출력 Uint8Array. 짧은 입력을 5만 번 돌리는 용도라 동기 구현.
+  function sha1(msg){
+    var ml = msg.length, words = new Int32Array(((ml + 8) >> 6) + 1 << 4);
+    for (var i = 0; i < ml; i++) words[i >> 2] |= msg[i] << (24 - (i & 3) * 8);
+    words[ml >> 2] |= 0x80 << (24 - (ml & 3) * 8);
+    words[words.length - 1] = ml * 8;
+    var h0 = 0x67452301, h1 = 0xEFCDAB89 | 0, h2 = 0x98BADCFE | 0, h3 = 0x10325476, h4 = 0xC3D2E1F0 | 0, w = new Int32Array(80);
+    for (var b = 0; b < words.length; b += 16){
+      for (var t = 0; t < 16; t++) w[t] = words[b + t];
+      for (t = 16; t < 80; t++){ var x = w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16]; w[t] = (x << 1) | (x >>> 31); }
+      var a = h0, bb = h1, c = h2, d = h3, e = h4;
+      for (t = 0; t < 80; t++){
+        var f, k;
+        if (t < 20){ f = (bb & c) | (~bb & d); k = 0x5A827999; }
+        else if (t < 40){ f = bb ^ c ^ d; k = 0x6ED9EBA1; }
+        else if (t < 60){ f = (bb & c) | (bb & d) | (c & d); k = 0x8F1BBCDC | 0; }
+        else { f = bb ^ c ^ d; k = 0xCA62C1D6 | 0; }
+        var tmp = (((a << 5) | (a >>> 27)) + f + e + k + w[t]) | 0;
+        e = d; d = c; c = (bb << 30) | (bb >>> 2); bb = a; a = tmp;
+      }
+      h0 = (h0 + a) | 0; h1 = (h1 + bb) | 0; h2 = (h2 + c) | 0; h3 = (h3 + d) | 0; h4 = (h4 + e) | 0;
+    }
+    var out = new Uint8Array(20);
+    [h0, h1, h2, h3, h4].forEach(function(v, j){ out[4 * j] = v >>> 24; out[4 * j + 1] = (v >>> 16) & 255; out[4 * j + 2] = (v >>> 8) & 255; out[4 * j + 3] = v & 255; });
+    return out;
+  }
+
+  // EncryptionInfo 스트림 해석(Standard 방식만). 다른 방식이면 code 가 붙은 오류.
+  function parseStandardInfo(u8){
+    var major = u8[0] | (u8[1] << 8), minor = u8[2] | (u8[3] << 8);
+    var err;
+    if (major === 4 && minor === 4){ err = new Error("agile"); err.code = "unsupported"; throw err; }
+    if (minor !== 2 || (major !== 2 && major !== 3 && major !== 4)){ err = new Error("unknown encryption " + major + "." + minor); err.code = "unsupported"; throw err; }
+    var hsize = le32(u8, 8), h = 12;
+    var algId = le32(u8, h + 8), algHash = le32(u8, h + 12), keyBits = le32(u8, h + 16);
+    var keyBytes = { 0x660E: 16, 0x660F: 24, 0x6610: 32 }[algId];
+    if (!keyBytes || algHash !== 0x8004 || keyBits !== keyBytes * 8){ err = new Error("unsupported algorithm"); err.code = "unsupported"; throw err; }
+    var v = 12 + hsize, saltSize = le32(u8, v);
+    return {
+      keyBytes: keyBytes,
+      salt: u8.slice(v + 4, v + 4 + saltSize),
+      encVerifier: u8.slice(v + 4 + saltSize, v + 20 + saltSize),
+      encVerifierHash: u8.slice(v + 24 + saltSize, v + 56 + saltSize)
+    };
+  }
+
+  // MS-OFFCRYPTO 2.3.4.7: H0 = SHA1(salt + 비밀번호), Hn = SHA1(번호 + Hn-1) 5만 번, Hfinal = SHA1(Hn + 0), 그 뒤 0x36/0x5C 패딩 단계로 열쇠를 만든다.
+  function deriveStandardKey(password, salt, keyBytes){
+    var h = sha1(concatU8(salt, utf16le(password)));
+    var buf = new Uint8Array(24);
+    for (var i = 0; i < 50000; i++){
+      buf[0] = i & 255; buf[1] = (i >> 8) & 255; buf[2] = (i >> 16) & 255; buf[3] = (i >> 24) & 255;
+      buf.set(h, 4);
+      h = sha1(buf);
+    }
+    var fin = new Uint8Array(24); fin.set(h, 0);
+    var hfinal = sha1(fin);
+    var x1b = new Uint8Array(64).fill(0x36), x2b = new Uint8Array(64).fill(0x5C);
+    for (i = 0; i < 20; i++){ x1b[i] ^= hfinal[i]; x2b[i] ^= hfinal[i]; }
+    return concatU8(sha1(x1b), sha1(x2b)).slice(0, keyBytes);
+  }
+
+  // AES-ECB 복호화를 Web Crypto 의 AES-CBC 로 수행한다(Web Crypto 에 ECB 가 없음).
+  // IV=0 인 CBC 복호화는 P_i = D(C_i) XOR C_{i-1} 이므로 C_{i-1} 을 다시 XOR 하면 ECB 결과가 된다. 마지막에 패딩 검사를 통과시키기 위해
+  // D(T) XOR C_n = 0x10×16 이 되는 블록 T = E(C_n XOR 0x10×16) 을 덧붙인다(E 는 IV=0 CBC 암호화의 첫 블록).
+  async function aesEcbDecrypt(keyBytes, data){
+    var subtle = (window.crypto || {}).subtle;
+    if (!subtle){ var e = new Error("no webcrypto"); e.code = "unsupported"; throw e; }
+    var key = await subtle.importKey("raw", keyBytes, { name: "AES-CBC" }, false, ["encrypt", "decrypt"]);
+    var zero = new Uint8Array(16), n = data.length >> 4;
+    var x = new Uint8Array(16);
+    for (var i = 0; i < 16; i++) x[i] = data[(n - 1) * 16 + i] ^ 0x10;
+    var t = new Uint8Array(await subtle.encrypt({ name: "AES-CBC", iv: zero }, key, x)).subarray(0, 16);
+    var p = new Uint8Array(await subtle.decrypt({ name: "AES-CBC", iv: zero }, key, concatU8(data.subarray(0, n * 16), t)));
+    var out = new Uint8Array(n * 16);
+    for (i = 0; i < n * 16; i++) out[i] = p[i] ^ (i < 16 ? 0 : data[i - 16]);
+    return out;
+  }
+
+  // 반환: 복호화된 xlsx 바이트. 비밀번호가 틀리면 code "badpw".
+  async function decryptStandard(infoU8, pkgU8, password){
+    var info = parseStandardInfo(infoU8);
+    var key = deriveStandardKey(password, info.salt, info.keyBytes);
+    var verifier = await aesEcbDecrypt(key, info.encVerifier);
+    var vhash = await aesEcbDecrypt(key, info.encVerifierHash);
+    var expect = sha1(verifier);
+    for (var i = 0; i < 20; i++){
+      if (expect[i] !== vhash[i]){ var e = new Error("bad password"); e.code = "badpw"; throw e; }
+    }
+    var size = le32(pkgU8, 0);
+    var cipherLen = ((pkgU8.length - 8) >> 4) << 4;
+    var plain = await aesEcbDecrypt(key, pkgU8.subarray(8, 8 + cipherLen));
+    return plain.subarray(0, Math.min(size, plain.length));
+  }
+
+  function showPwError(msg){ pwErr.hidden = !msg; pwErr.textContent = msg || ""; }
+  function hidePwCard(){ pwCard.hidden = true; pendingEncrypted = null; pwInput.value = ""; showPwError(""); }
+
+  // 파일 바이트를 받아, 암호화 컨테이너면 비밀번호를 묻고 아니면 바로 읽는다.
+  function openWorkbookBytes(u8, name){
+    hidePwCard();
+    if (isCfb(u8)){
+      var cfb = null, info = null, pkg = null;
+      try {
+        cfb = XLSX.CFB.read(u8, { type: "array" });
+        info = XLSX.CFB.find(cfb, "EncryptionInfo");
+        pkg = XLSX.CFB.find(cfb, "EncryptedPackage");
+      } catch (e) { /* 컨테이너가 아니거나 깨진 파일: 아래에서 SheetJS 가 다시 시도한다 */ }
+      if (info && pkg){
+        try { parseStandardInfo(toU8(info.content)); }
+        catch (e) {
+          showFileError("이 파일의 비밀번호 방식은 아직 지원하지 않아요. 엑셀에서 비밀번호를 해제해 저장한 뒤 다시 올려 주세요.");
+          return;
+        }
+        pendingEncrypted = { info: toU8(info.content), pkg: toU8(pkg.content), name: name };
+        pwCard.hidden = false;
+        showView("file");
+        pwInput.focus();
+        return;
+      }
+    }
+    parseWorkbook(u8, name);
+  }
+
+  function openWithPassword(){
+    if (!pendingEncrypted) return;
+    var pw = pwInput.value;
+    if (!pw){ showPwError("비밀번호를 입력해 주세요."); pwInput.focus(); return; }
+    pwOpen.disabled = true;
+    showPwError("");
+    var job = pendingEncrypted;
+    decryptStandard(job.info, job.pkg, pw).then(function(bytes){
+      pwOpen.disabled = false;
+      if (pendingEncrypted !== job) return;
+      hidePwCard();
+      parseWorkbook(bytes, job.name);
+    }).catch(function(e){
+      pwOpen.disabled = false;
+      if (e && e.code === "badpw") showPwError("비밀번호가 맞지 않아요. 생년월일 8자리(예: 19800101)인지 확인해 주세요.");
+      else if (e && e.code === "unsupported") showPwError("이 브라우저나 파일 형식에서는 비밀번호를 풀 수 없어요. 엑셀에서 비밀번호를 해제해 저장한 뒤 다시 올려 주세요.");
+      else { console.error(e); showPwError("파일을 여는 중 문제가 생겼어요. 다시 시도해 주세요."); }
+      pwInput.focus(); pwInput.select();
+    });
+  }
+  pwOpen.addEventListener("click", openWithPassword);
+  pwInput.addEventListener("keydown", function(e){ if (e.key === "Enter"){ e.preventDefault(); openWithPassword(); } });
+
 
   // 조제일자를 '10/08'처럼 짧게. 날짜로 읽을 수 없으면 원래 글자를 그대로(길면 줄임).
   function shortDate(v){
