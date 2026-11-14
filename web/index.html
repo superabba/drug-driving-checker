@@ -1576,29 +1576,41 @@
         var rows = XLSX.utils.sheet_to_json(ws, {header:1, defval:""});
         if (!rows.length){ showFileError("빈 파일입니다."); return; }
 
-        var header = rows[0].map(function(h){ return String(h).trim(); });
+        // 표 머리 줄 찾기: 심평원 원본은 첫 줄이 "※ 본 자료는 … 참고자료이며 …" 같은 안내문이고 머리 줄은 그 아래에 있다(2026-11-14 실제 파일로 확인).
+        // 앞쪽 60줄 안에서 '제품명'과 '성분명'이 함께 있는 줄을 머리로 삼는다. 칸 이름의 줄바꿈·공백은 무시한다('1회\n투약량' 등).
+        var normHead = function(h){ return String(h == null ? "" : h).replace(/\s+/g, ""); };
+        var headerIdx = -1, header = null;
+        for (var hi = 0; hi < Math.min(rows.length, 60); hi++){
+          var cand = (rows[hi] || []).map(normHead);
+          if (cand.indexOf("제품명") !== -1 && cand.indexOf("성분명") !== -1){ headerIdx = hi; header = cand; break; }
+        }
+        if (headerIdx === -1){
+          var firstText = "";
+          for (var fi = 0; fi < Math.min(rows.length, 60) && !firstText; fi++){
+            firstText = (rows[fi] || []).map(function(c){ return String(c == null ? "" : c).trim(); }).filter(Boolean).join(" | ");
+          }
+          showFileError(
+            "표 머리('제품명', '성분명' 칸)를 찾지 못했어요.\n" +
+            (firstText ? "파일 첫 내용: " + firstText.slice(0, 120) + "\n" : "") +
+            "심평원 '내가 먹는 약! 한눈에'에서 내려받은 원본 엑셀인지 확인해 주세요."
+          );
+          return;
+        }
         var idxProduct = header.indexOf("제품명");
         var idxIngredient = header.indexOf("성분명");
         var idxCode = header.indexOf("약품코드"); // 선택: 있으면 식약처 제품과 정확히 연결
         var idxDate = header.indexOf("조제일자");   // 선택: 결과 카드에 작게 보여준다
         var idxOrg = header.indexOf("처방기관");
         if (idxOrg === -1) idxOrg = header.indexOf("조제기관");
-        if (idxProduct === -1 || idxIngredient === -1){
-          showFileError(
-            "필수 컬럼('제품명', '성분명')을 찾을 수 없습니다.\n" +
-            "이 파일의 컬럼: " + header.join(", ") + "\n" +
-            "심평원 '내가 먹는 약! 한눈에'에서 내려받은 원본 엑셀인지 확인해주세요."
-          );
-          return;
-        }
 
         var parsed = [];
-        for (var i = 1; i < rows.length; i++){
+        for (var i = headerIdx + 1; i < rows.length; i++){
           var r = rows[i];
           if (!r || r.every(function(c){ return c === "" || c === undefined; })) continue;
           var product = String(r[idxProduct] || "").trim();
           var ingredientCell = String(r[idxIngredient] || "").trim();
           if (!product && !ingredientCell) continue;
+          if (/^[※*]/.test(product) || /^[※*]/.test(String(r[0] == null ? "" : r[0]).trim())) continue;   // 표 아래 안내문
           var parts = splitIngredients(ingredientCell);
           if (!parts.length && ingredientCell) parts = [ingredientCell];
           var matched = parts.filter(isRiskIngredient);

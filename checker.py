@@ -113,16 +113,36 @@ def load_nfs_list(path: str) -> set:
 
 
 def load_medication_history(path: str) -> pd.DataFrame:
-    """심평원 투약이력 엑셀 로드. 첫 행이 헤더."""
+    """심평원 투약이력 엑셀 로드.
+
+    원본 파일은 첫 줄이 "※ 본 자료는 … 참고자료이며 …" 같은 안내문이고 표 머리는 그 아래에 있으므로(2026-11 확인),
+    앞쪽 60줄 안에서 '제품명'과 '성분명'이 함께 있는 줄을 머리로 삼는다. 칸 이름의 공백·줄바꿈은 무시한다.
+    (비밀번호가 걸린 원본은 pandas 가 못 여니 엑셀에서 비밀번호를 해제해 저장한 파일을 쓸 것 — 웹앱은 비밀번호를 직접 받는다.)
+    """
+    raw = pd.read_excel(path, header=None, dtype=str)
+    header_idx = None
+    for i in range(min(len(raw), 60)):
+        cells = ["" if pd.isna(v) else re.sub(r"\s+", "", str(v)) for v in raw.iloc[i].tolist()]
+        if "제품명" in cells and "성분명" in cells:
+            header_idx = i
+            break
+    if header_idx is None:
+        first = ""
+        for i in range(min(len(raw), 60)):
+            vals = [str(v) for v in raw.iloc[i].tolist() if not pd.isna(v)]
+            if vals:
+                first = " | ".join(vals)
+                break
+        raise ValueError(f"표 머리('제품명', '성분명')를 찾을 수 없습니다. 파일 첫 내용: {first[:120]}")
     # 약품코드는 숫자처럼 보여도 식별자라서 문자열로 읽는다(앞자리 0 보존, 12345.0 방지)
-    df = pd.read_excel(path, header=0, dtype={"약품코드": str})
-    required_cols = ["제품명", "성분명"]
-    for col in required_cols:
-        if col not in df.columns:
-            raise ValueError(
-                f"필수 컬럼 '{col}'을 찾을 수 없습니다. 파일 컬럼: {list(df.columns)}"
-            )
-    return df
+    df = pd.read_excel(path, header=header_idx, dtype=str)
+    df.columns = [re.sub(r"\s+", "", str(col)) for col in df.columns]
+    # 빈 줄과 표 아래 '※ …' 안내 줄 제거
+    df = df[df["제품명"].notna() | df["성분명"].notna()]
+    first_col = df.columns[0]
+    df = df[~df[first_col].astype(str).str.strip().str.startswith(("※", "*"))]
+    df = df[~df["제품명"].astype(str).str.strip().str.startswith(("※", "*"))]
+    return df.reset_index(drop=True)
 
 
 # 식약처 제품 스냅샷(웹앱과 같은 파일): 운전주의 성분이 든 제품 + 약품코드(EDI)
