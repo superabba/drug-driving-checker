@@ -4,6 +4,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>약물운전 성분 체크</title>
+<meta name="description" content="처방전·약봉투 사진이나 이름으로, 운전 전에 조심할 약 성분이 있는지 확인해요.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="약물운전 성분 체크">
+<meta property="og:title" content="약물운전 성분 체크">
+<meta property="og:description" content="처방전·약봉투 사진이나 이름으로, 운전 전에 조심할 약 성분이 있는지 확인해요.">
+<meta property="og:url" content="https://drug-driving-checker-web.vercel.app/">
+<meta property="og:image" content="https://drug-driving-checker-web.vercel.app/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="ko_KR">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -361,6 +372,13 @@
     font-size:0.75rem;font-weight:700;color:var(--accent-strong);background:var(--accent-soft);
     border-radius:999px;padding:5px 11px;white-space:nowrap;
   }
+  .appbar-right{display:flex;align-items:center;gap:8px;}
+  .icon-btn{width:44px;height:44px;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;}
+  .icon-btn:hover{background:var(--surface-2);}
+  .icon-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:999px;font-size:0.86rem;font-weight:500;z-index:60;opacity:0;pointer-events:none;transition:opacity .2s;text-align:center;}
+  .toast.show{opacity:1;}
+  @media (prefers-reduced-motion: reduce){ .toast{transition:none;} }
   .home-top{display:flex;flex-direction:column;gap:10px;}
   .intro{font-size:0.94rem;line-height:1.55;color:var(--text-soft);}
   .textbtn{
@@ -607,7 +625,10 @@
   <main id="view-home" class="view">
     <div class="appbar">
       <h1>약물운전 체크</h1>
-      <span class="app-badge">참고용</span>
+      <div class="appbar-right">
+        <span class="app-badge">참고용</span>
+        <button type="button" class="icon-btn" id="shareBtn" aria-label="공유" title="공유"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.7 10.7l6.6-3.4M8.7 13.3l6.6 3.4"/></svg></button>
+      </div>
     </div>
 
     <div class="home-top">
@@ -3012,10 +3033,62 @@
       btn.setAttribute("aria-expanded", open ? "true" : "false");
     });
   }
+  /* ===== 공유(사이트 주소만 공유 — 사진·결과·투약이력은 절대 담지 않는다) ===== */
+  var toastTimer = null;
+  function showToast(msg){
+    var t = document.getElementById("toast");
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ t.classList.remove("show"); }, 2400);
+  }
+  function copyLegacy(text){
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", "");
+    ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta);
+    return ok;
+  }
+  function copyText(text){
+    return new Promise(function(resolve, reject){
+      if (navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(resolve, function(){
+          if (copyLegacy(text)) resolve(); else reject(new Error("copy failed"));
+        });
+      } else if (copyLegacy(text)) resolve();
+      else reject(new Error("copy failed"));
+    });
+  }
+  function copyShareLink(url){
+    copyText(url).then(function(){ showToast("링크를 복사했어요"); },
+      function(){ showToast("링크를 복사하지 못했어요. 주소창의 주소를 직접 복사해 주세요."); });
+  }
+  var shareBtn = document.getElementById("shareBtn");
+  if (shareBtn){
+    shareBtn.addEventListener("click", function(){
+      var url = location.origin + location.pathname;
+      var data = { title: "약물운전 성분 체크", text: "처방전·약봉투 사진이나 이름으로, 운전 전에 조심할 약 성분이 있는지 확인해요.", url: url };
+      var touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+      if (navigator.share && touch){
+        navigator.share(data).catch(function(err){
+          if (err && err.name === "AbortError") return;
+          copyShareLink(url);
+        });
+      } else {
+        copyShareLink(url);
+      }
+    });
+  }
+
   bindToggle("introMore", "introDetail", "자세히", "접기");
   bindToggle("noticeMore", "noticeFull", "전체 안내", "접기");
 
 })();
 </script>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
