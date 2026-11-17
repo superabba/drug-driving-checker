@@ -448,13 +448,9 @@
   @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .kakao-card{background:#3A3010;border-color:#6B5A1C;color:#F3E6B0;} }
   .kakao-t{display:flex;flex-direction:column;gap:4px;font-size:0.92rem;min-width:0;flex:1;word-break:keep-all;}
   .kakao-t span{font-size:0.82rem;line-height:1.5;opacity:.9;}
-  .btn-link.kakao{background:#FEE500;border-color:#F0D400;color:#191600;}
-  .btn-link.kakao:hover{background:#F7DF00;}
-  .kakao-qr{flex:none;display:none;flex-direction:column;align-items:center;gap:4px;margin:0;}
+  .kakao-qr{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;margin:0;}
   .kakao-qr svg{border:1px solid #F4DC7A;border-radius:8px;background:#fff;padding:4px;}
-  .kakao-qr figcaption{font-size:0.72rem;line-height:1.35;text-align:center;opacity:.85;}
-  .kakao-card{display:none;}
-  @media (min-width:768px){ .kakao-card{display:flex;} .kakao-qr{display:flex;} }
+  @media (max-width:767px){ .kakao-t{display:none;} .steps li .kakao-card{width:auto;padding:6px;} .kakao-qr svg{width:72px;height:72px;} }
   .method-card{
     background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px;
     display:flex;flex-direction:column;gap:8px;text-align:left;
@@ -737,7 +733,6 @@
             </div>
             <figure class="kakao-qr" aria-label="심평원 카카오톡 채널 QR 코드">
               <svg viewBox="0 0 29 29" width="78" height="78" shape-rendering="crispEdges" role="img" aria-hidden="true"><rect width="29" height="29" fill="#fff"/><path fill="#111" d="M0 0h7v1h-7zM10 0h2v1h-2zM13 0h1v1h-1zM16 0h1v1h-1zM18 0h1v1h-1zM22 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM11 1h1v1h-1zM14 1h3v1h-3zM18 1h3v1h-3zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM10 2h2v1h-2zM13 2h2v1h-2zM16 2h1v1h-1zM19 2h1v1h-1zM22 2h1v1h-1zM24 2h3v1h-3zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM9 3h3v1h-3zM13 3h3v1h-3zM18 3h1v1h-1zM20 3h1v1h-1zM22 3h1v1h-1zM24 3h3v1h-3zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM8 4h1v1h-1zM11 4h1v1h-1zM14 4h1v1h-1zM17 4h1v1h-1zM22 4h1v1h-1zM24 4h3v1h-3zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM12 5h2v1h-2zM17 5h1v1h-1zM19 5h2v1h-2zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h7v1h-7zM10 7h2v1h-2zM13 7h2v1h-2zM16 7h2v1h-2zM20 7h1v1h-1zM0 8h1v1h-1zM2 8h1v1h-1zM4 8h1v1h-1zM6 8h1v1h-1zM9 8h3v1h-3zM14 8h4v1h-4zM19 8h2v1h-2zM24 8h1v1h-1zM27 8h1v1h-1zM1 9h2v1h-2zM9 9h4v1h-4zM14 9h2v1h-2zM17 9h1v1h-1zM21 9h2v1h-2zM25 9h1v1h-1zM28 9h1v1h-1zM1 10h3v1h-3zM5 10h2v1h-2zM13 10h1v1h-1zM16 10h2v1h-2zM22 10h2v1h-2zM26 10h3v1h-3zM0 11h1v1h-1zM2 11h2v1h-2zM5 11h1v1h-1zM7 11h2v1h-2zM10 11h2v1h-2zM15 11h3v1h-3zM19 11h2v1h-2zM23 11h2v1h-2zM27 11h1v1h-1zM1 12h1v1h-1zM6 12h1v1h-1zM8 12h2v1h-2zM11 12h1v1h-1zM19 12h4v1h-4zM25 12h1v1h-1zM27 12h2v1h-2zM1 13h1v1h-1zM3 13h1v1h-1zM9 13h1v1h-1zM11 13h1v1h-1zM13 13h1v1h-1zM16 13h3v1h-3zM20 13h3v1h-3zM25 13h1v1h-1zM28 13h1v1h-1zM0 14h2v1h-2zM3 14h4v1h-4zM8 14h1v1h-1zM10 14h2v1h-2zM14 14h1v1h-1zM25 14h1v1h-1zM27 14h2v1h-2zM2 15h1v1h-1zM5 15h1v1h-1zM8 15h3v1h-3zM13 15h3v1h-3zM17 15h1v1h-1zM20 15h1v1h-1zM22 15h1v1h-1zM24 15h2v1h-2zM27 15h1v1h-1zM0 16h3v1h-3zM4 16h4v1h-4zM9 16h4v1h-4zM14 16h1v1h-1zM16 16h1v1h-1zM19 16h4v1h-4zM25 16h1v1h-1zM27 16h2v1h-2zM1 17h1v1h-1zM3 17h2v1h-2zM12 17h1v1h-1zM14 17h1v1h-1zM16 17h1v1h-1zM20 17h4v1h-4zM25 17h2v1h-2zM28 17h1v1h-1zM0 18h1v1h-1zM3 18h5v1h-5zM10 18h4v1h-4zM16 18h1v1h-1zM22 18h1v1h-1zM27 18h2v1h-2zM1 19h5v1h-5zM8 19h1v1h-1zM10 19h3v1h-3zM15 19h1v1h-1zM17 19h2v1h-2zM25 19h1v1h-1zM27 19h1v1h-1zM0 20h1v1h-1zM3 20h1v1h-1zM6 20h5v1h-5zM12 20h1v1h-1zM15 20h3v1h-3zM20 20h5v1h-5zM8 21h2v1h-2zM12 21h2v1h-2zM16 21h1v1h-1zM18 21h3v1h-3zM24 21h1v1h-1zM26 21h3v1h-3zM0 22h7v1h-7zM9 22h1v1h-1zM14 22h1v1h-1zM18 22h3v1h-3zM22 22h1v1h-1zM24 22h2v1h-2zM27 22h2v1h-2zM0 23h1v1h-1zM6 23h1v1h-1zM13 23h2v1h-2zM17 23h1v1h-1zM20 23h1v1h-1zM24 23h2v1h-2zM27 23h2v1h-2zM0 24h1v1h-1zM2 24h3v1h-3zM6 24h1v1h-1zM8 24h5v1h-5zM14 24h1v1h-1zM16 24h2v1h-2zM20 24h5v1h-5zM28 24h1v1h-1zM0 25h1v1h-1zM2 25h3v1h-3zM6 25h1v1h-1zM9 25h2v1h-2zM14 25h1v1h-1zM16 25h1v1h-1zM19 25h2v1h-2zM23 25h2v1h-2zM26 25h3v1h-3zM0 26h1v1h-1zM2 26h3v1h-3zM6 26h1v1h-1zM8 26h1v1h-1zM11 26h4v1h-4zM17 26h3v1h-3zM23 26h3v1h-3zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM10 27h4v1h-4zM16 27h2v1h-2zM19 27h2v1h-2zM22 27h2v1h-2zM27 27h1v1h-1zM0 28h7v1h-7zM8 28h1v1h-1zM10 28h1v1h-1zM14 28h5v1h-5zM20 28h2v1h-2zM24 28h2v1h-2zM27 28h2v1h-2z"/></svg>
-              <figcaption>폰 카카오톡으로<br>QR을 찍어요</figcaption>
             </figure>
           </div>
         </li>
