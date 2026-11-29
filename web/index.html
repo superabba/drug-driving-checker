@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous"></script>
 <style>
   :root{
     --bg:#F5F6F8;
@@ -320,7 +320,8 @@
     background:var(--surface-2);transition:border-color .15s ease, background .15s ease;
   }
   .dropzone:hover, .dropzone.drag{border-color:var(--accent);background:var(--accent-soft);}
-  .dropzone input{display:none;}
+  .dropzone{position:relative;}
+  .dropzone:focus-within{outline:2px solid var(--accent);outline-offset:2px;}
   .dropzone .fname{font-weight:600;color:var(--accent-strong);}
 
   .privacy-note{display:flex;gap:8px;align-items:flex-start;font-size:0.82rem;color:var(--text-muted);}
@@ -354,6 +355,14 @@
     font-size:0.78rem;font-weight:600;white-space:nowrap;
   }
   .status-pill.warn{background:var(--warn-bg);color:var(--warn-text);border:1px solid var(--warn-border);}
+  .status-pill.check,.kind-tag.check{background:#FAEEDA;color:#633806;border:1px solid #FAC775;}
+  :root[data-theme="dark"] .status-pill.check,:root[data-theme="dark"] .kind-tag.check{background:#3A2E12;border-color:#6B5320;color:#F3D08A;}
+  @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .status-pill.check,:root:not([data-theme="light"]) .kind-tag.check{background:#3A2E12;border-color:#6B5320;color:#F3D08A;} }
+  .data-warn{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;border:1px solid var(--warn-border);background:var(--warn-bg);color:var(--warn-text);border-radius:12px;padding:10px 12px;font-size:0.86rem;}
+  .data-warn[hidden]{display:none;}
+  .skipped{margin-top:10px;font-size:0.82rem;color:var(--text-muted);}
+  .skipped summary{cursor:pointer;}
+  .skipped ul{margin:6px 0 0;padding-left:18px;line-height:1.7;}
   .status-pill.ok{background:var(--ok-bg);color:var(--ok-text);border:1px solid var(--ok-border);}
 
   .error-box{
@@ -634,13 +643,17 @@
     <div class="home-top">
       <p class="intro">복용 중인 약에 운전 주의 성분이 있는지 확인해요. <button type="button" class="textbtn" id="introMore" aria-expanded="false" aria-controls="introDetail">자세히</button></p>
       <div class="intro-detail" id="introDetail" hidden>
-        <p>운전주의 성분 리스트(135종)를 기준으로, 내가 먹는 약에 약물운전 위험 성분이 있는지 확인합니다.</p>
+        <p>운전주의 성분 리스트(137종)를 기준으로, 내가 먹는 약에 약물운전 위험 성분이 있는지 확인합니다.</p>
         <p id="quickHint">식약처 제품 허가정보를 불러오는 중…</p>
       </div>
       <div class="notice-strip" role="note">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
         <span class="notice-text">참고용이며 법적 판단 기준이 아니에요.</span>
         <button type="button" class="textbtn warn" id="noticeMore" aria-expanded="false" aria-controls="noticeFull">전체 안내</button>
+      </div>
+      <div class="data-warn" id="dataWarn" role="alert" hidden>
+        <span>제품 정보를 불러오지 못했어요. 지금은 약을 제대로 확인할 수 없어요.</span>
+        <button type="button" class="textbtn warn" id="dataRetry">다시 불러오기</button>
       </div>
       <p class="notice-full" id="noticeFull" hidden>이 결과는 <b>참고용이며 법적 판단 기준이 아닙니다.</b> 실제 복약·운전 가능 여부는 반드시 의사·약사와 상의하세요. 이 사이트는 심평원·식약처 등 공공기관이 운영하는 공식 서비스가 아닙니다.</p>
     </div>
@@ -679,6 +692,7 @@
         <span class="kind-o"><i></i>그 외</span>
       </div>
       <div id="searchResult"></div>
+      <p class="visually-hidden" id="searchCount" role="status"></p>
       <ul class="live-list" id="liveList" hidden></ul>
       <p class="search-note">목록에 없는 약이나 결과가 없다고 해서 안전을 보장하지는 않아요.</p>
     </section>
@@ -782,7 +796,7 @@
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent)"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           <span id="dzText">클릭하거나 파일을 끌어다 놓으세요 <span class="muted">(.xlsx)</span></span>
           <span class="fname" id="dzFname" hidden></span>
-          <input id="fileInput" type="file" accept=".xlsx,.xls">
+          <input id="fileInput" type="file" accept=".xlsx,.xls" class="visually-hidden" aria-label="투약이력 엑셀 파일 선택">
         </label>
         <div class="pw-card" id="pwCard" hidden>
           <p class="pw-title">이 파일은 비밀번호가 걸려 있어요</p>
@@ -854,11 +868,12 @@
     </details>
 
     <button type="button" class="cta-alt" id="excelAgain">다른 파일 올리기</button>
-    <p class="result-note">성분명과 약품코드로 확인한 결과예요. 참고용이며, 복용·운전 가능 여부는 의사·약사와 상의하세요.</p>
+    <button type="button" class="cta-alt" id="excelClear">불러온 이력 지우기</button>
+    <p class="result-note">성분명·약품코드·제품명으로 비교한 결과예요. 참고용이며, 복용·운전 가능 여부는 의사·약사와 상의하세요.</p>
   </section>
 
   <footer>
-    <span>기준 데이터: 운전주의 성분 리스트 135종(영문 성분명) + 식품의약품안전처 의약품 제품 허가정보(공공데이터포털 OpenAPI, 2026-09 스냅샷). 성분명 표기는 염(hydrochloride 등) 형태를 제외하고 대조합니다.</span>
+    <span>기준 데이터: 운전주의 성분 리스트 137종(영문 성분명) + 식품의약품안전처 의약품 제품 허가정보(공공데이터포털 OpenAPI, <span id="dataDate">스냅샷</span>). 성분명 표기는 염(hydrochloride 등) 형태를 제외하고 대조합니다.</span>
     <span>식약처 제품 허가정보는 스냅샷이라 최근 허가·취하 내역이 반영되지 않았을 수 있습니다. 마약류 구분(마약·향정)과 용법·용량은 식약처 허가사항 기준이고, 제품 사진은 식약처 의약품안전나라(nedrug.mfds.go.kr)에서 불러옵니다.</span>
     <span>이 도구는 개인이 만든 참고용 프로그램이며, 건강보험심사평가원·식품의약품안전처 등 공공기관과 무관합니다.</span>
   </footer>
@@ -932,7 +947,9 @@
 (function(){
   "use strict";
 
-  var RISK_INGREDIENTS = ["Alfentanil","Alprazolam","Bromazepam","Buprenorphine","Butorphanol","Carisoprodol","Chlordiazepoxide","Clobazam","Clonazepam","Clotiazepam","Codeine","Dexmedetomidine","Dextromethorphan","Diazepam","Diethylpropion","Dihydrocodeine","Diphenhydramine","Doxepin","Doxylamine","Esketamine","Eszopiclone","Ethyl-loflazepate","Etizolam","Etomidate","Fenfluramine","Fentanyl","Flunitrazepam","Flurazepam","Hydrocodone","Hydromorphone","Ketamine","Lorazepam","Mazindol","Meprobamate","Methadone","Methylphenidate","Midazolam","Morphine","Nalbuphine","Oxycodone","Oxymorphone","Pentazocine","Pentobarbital","Pethidine","Phendimetrazine","Phenobarbital","Phentermine","Propofol","Remifentanil","Remimazolam","Sufentanil","Tapentadol","Thiopental","Tiletamine","Triazolam","Zaleplon","Zipeprol","Zolazepam","Zolpidem","Agomelatine","Amantadine","Amisulpride","Amitriptyline","Amoxapine","Aripiprazole","Benztropine","Biperiden","Blonanserin","Bromocriptine","Bromperidol","Bupropion","Buspirone","Carbamazepine","Chlorpheniramine","Chlorpromazine","Chlorprothixene","Citalopram","Clemastine","Clomipramine","Clonidine","Clozapine","Cyclobenzaprine","Dosulepin","Duloxetine","Escitalopram","Eslicarbazepine","Ethosuximide","Fluoxetine","Fluvoxamine","Fosphenytoin","Gabapentin","Haloperidol","Hydroxyzine","Imipramine","Lacosamide","Lamotrigine","Levetiracetam","Levomepromazine","Loxapine","Lurasidone","Milnacipran","Mirtazapine","Molindone","Nortriptyline","Olanzapine","Orphenadrine","Oxcarbazepine","Paliperidone","Paroxetine","Perphenazine","Pheniramine","Phenytoin","Pimozide","Pramipexole","Pregabalin","Primidone","Procyclidine","Quazepam","Quetiapine","Risperidone","Sertraline","Temazepam","Tianeptine","Tofisopam","Topiramate","Tramadol","Trazodone","Trihexyphenidyl","Valproic Acid","Vigabatrin","Vortioxetine","Xylazine","Ziprasidone","Zonisamide","Zotepine"];
+  var RISK_INGREDIENTS = ["Alfentanil","Alprazolam","Bromazepam","Buprenorphine","Butorphanol","Carisoprodol","Chlordiazepoxide","Clobazam","Clonazepam","Clotiazepam","Codeine","Dexmedetomidine","Dextromethorphan","Diazepam","Diethylpropion","Dihydrocodeine","Diphenhydramine","Doxepin","Doxylamine","Esketamine","Eszopiclone","Ethyl-loflazepate","Etizolam","Etomidate","Fenfluramine","Fentanyl","Flunitrazepam","Flurazepam","Hydrocodone","Hydromorphone","Ketamine","Lorazepam","Mazindol","Meprobamate","Methadone","Methylphenidate","Midazolam","Morphine","Nalbuphine","Oxycodone","Oxymorphone","Pentazocine","Pentobarbital","Pethidine","Phendimetrazine","Phenobarbital","Phentermine","Propofol","Remifentanil","Remimazolam","Sufentanil","Tapentadol","Thiopental","Tiletamine","Triazolam","Zaleplon","Zipeprol","Zolazepam","Zolpidem","Agomelatine","Amantadine","Amisulpride","Amitriptyline","Amoxapine","Aripiprazole","Benztropine","Biperiden","Blonanserin","Bromocriptine","Bromperidol","Bupropion","Buspirone","Carbamazepine","Chlorpheniramine","Chlorpromazine","Chlorprothixene","Citalopram","Clemastine","Clomipramine","Clonidine","Clozapine","Cyclobenzaprine","Dosulepin","Duloxetine","Escitalopram","Eslicarbazepine","Ethosuximide","Fluoxetine","Fluvoxamine","Fosphenytoin","Gabapentin","Haloperidol","Hydroxyzine","Imipramine","Lacosamide","Lamotrigine","Levetiracetam","Levomepromazine","Loxapine","Lurasidone","Milnacipran","Mirtazapine","Molindone","Nortriptyline","Olanzapine","Orphenadrine","Oxcarbazepine","Paliperidone","Paroxetine","Perphenazine","Pheniramine","Phenytoin","Pimozide","Pramipexole","Pregabalin","Primidone","Procyclidine","Quazepam","Quetiapine","Risperidone","Sertraline","Temazepam","Tianeptine","Tofisopam","Topiramate","Tramadol","Trazodone","Trihexyphenidyl","Valproic Acid","Vigabatrin","Vortioxetine","Xylazine","Ziprasidone","Zonisamide","Zotepine",
+    // 원 목록에는 없지만 포함하기로 한 성분(2026-11-29 사용자 결정). build_ingredient_map.py·checker.py 와 같은 목록.
+    "Brompheniramine","Dexchlorpheniramine"];
 
   var SALT_SUFFIXES = ["hydrochloride","hcl","sulfate","sulphate","citrate","tartrate","mesylate","mesilate","besylate","maleate","fumarate","succinate","phosphate","acetate","bromide","nitrate","sodium","potassium","calcium","hydrobromide","hydrate","anhydrous","monohydrate"];
 
@@ -950,7 +967,7 @@
 
   function splitIngredients(cell){
     if (typeof cell !== "string") return [];
-    return cell.split(/[,/;]/).map(function(p){ return p.trim(); }).filter(Boolean);
+    return cell.split(/[,/;+|\r\n]/).map(function(p){ return p.trim(); }).filter(Boolean);
   }
 
   // 식약처 허가정보·처방전은 목록과 다른 표기를 쓰는 성분이 있다. 같은 성분으로 취급할 다른 이름들.
@@ -1009,6 +1026,7 @@
   var liveList = document.getElementById("liveList");
   var chipRow = document.getElementById("chipRow");
   var quickHint = document.getElementById("quickHint");
+  var searchCount = document.getElementById("searchCount");
 
   var QUICK_CHIPS = [
     ["Zolpidem","졸피뎀"], ["Diazepam","디아제팜"], ["Alprazolam","알프라졸람"],
@@ -1041,8 +1059,14 @@
   var ingKind = {};  // 운전주의 성분(영문) -> {kind: 해당 성분 제품 중 가장 엄격한 구분, mixed: 제품마다 구분이 다른지}
   var ediMap = {};   // 약품코드(EDI) -> 식약처 제품
   var prodCount = {}; // 운전주의 성분(영문) -> 그 성분이 든 제품 수(검색 결과에서 흔한 성분을 먼저 보이기 위함)
+  // 약품코드(EDI, 9자리)를 비교 가능한 문자열로: 공백·'.0' 제거, 숫자 칸에서 사라진 앞자리 0 복원. checker.py 의 normalize_code 와 같은 규칙.
+  function normCode(v){
+    var t = String(v == null ? "" : v).trim().replace(/\.0+$/, "");
+    if (/^\d{7,8}$/.test(t)) t = ("00" + t).slice(-9);
+    return t;
+  }
   function buildLookups(){
-    var acc = {};
+    var acc = {}, solo = {};
     ingKind = {}; ediMap = {}; prodCount = {}; nameIndex = {};
     mfdsProducts.forEach(function(p){
       var nk = nameKey(p.k);
@@ -1053,11 +1077,13 @@
         var e = acc[ing] || (acc[ing] = { top: "", kinds: {} });
         e.kinds[k] = 1;
         if (rank(k) > rank(e.top)) e.top = k;
+        // 성분의 대표 구분은 '그 성분만 위험 성분인 제품'을 먼저 본다(복합제의 마약 구분이 함께 든 다른 성분에 번지지 않게)
+        if ((p.r || []).length === 1){ if (solo[ing] === undefined || rank(k) > rank(solo[ing])) solo[ing] = k; }
       });
-      (p.d || "").split(",").forEach(function(c){ c = c.trim(); if (c) ediMap[c] = p; });
+      (p.d || "").split(",").forEach(function(c){ c = normCode(c); if (c) ediMap[c] = p; });
     });
     Object.keys(acc).forEach(function(ing){
-      ingKind[ing] = { kind: acc[ing].top, mixed: Object.keys(acc[ing].kinds).length > 1 };
+      ingKind[ing] = { kind: solo[ing] !== undefined ? solo[ing] : acc[ing].top, mixed: Object.keys(acc[ing].kinds).length > 1 };
     });
   }
   function productKind(p){ return p && (p.n === "m" || p.n === "p") ? p.n : ""; }
@@ -1095,23 +1121,33 @@
     return list;
   }
 
-  // 업로드한 투약이력 한 행의 최종 판정: 약품코드(EDI)로 식약처 제품과 연결되면 제품 기준, 안 되면 제품명으로 찾고, 그래도 없으면 성분 기준.
-  // 이름으로 제품이 하나로 정해지면 product, 여럿이면(용량이 여러 개) candidates 로 돌려준다.
+  // 제품명 전체(괄호 앞)가 같은지 비교할 때 쓰는 글자
+  function fullName(name){ return normText(String(name || "").split("(")[0]); }
+
+  // 업로드한 투약이력 한 행의 최종 판정.
+  //  해당: 성분명이 목록에 있음 / 약품코드로 연결된 제품이 목록 성분 포함 / 제품명 전체가 운전주의 제품 하나와 똑같음
+  //  확인 필요(check): 위 근거는 없지만 이름(제형·용량 뗀 것)이 같은 운전주의 제품이 있음
+  //  그 밖: 확인한 범위에서는 찾지 못함('안전'이라는 뜻이 아님)
   function rowInfo(r){
-    var p = r.code && ediMap[r.code] ? ediMap[r.code] : null, cands = null;
-    // 이름으로 찾은 제품은 '상세 보기'용이다. 이미 성분명으로 해당 판정된 행에만 쓰고, 이름이 같다는 이유만으로 해당 여부를 바꾸지 않는다.
-    if (!p && r.isMatch){
-      var byName = productsByName(r.product);
-      if (byName.length === 1) p = byName[0];
-      else if (byName.length > 1) cands = byName;
+    var p = r.code && ediMap[r.code] ? ediMap[r.code] : null, cands = null, basisName = false;
+    var byName = p ? [] : productsByName(r.product);
+    if (!p && byName.length){
+      var exact = byName.filter(function(x){ return fullName(x.k) === fullName(r.product); });
+      if (exact.length === 1){ p = exact[0]; basisName = true; }
+      else if (r.isMatch){ if (byName.length === 1) p = byName[0]; else cands = byName; }
     }
-    return {
-      product: p,
-      candidates: cands,
-      kind: p ? productKind(p) : ingredientsKind(r.riskNames),
-      isMatch: r.isMatch || !!p,
-      matched: r.matched.length ? r.matched : (p ? p.r : (cands ? cands[0].r : []))
-    };
+    var isMatch = r.isMatch || !!p;
+    var check = !isMatch && byName.length > 0;
+    if (check) cands = byName;
+    // 입력 칸에서 찾은 성분과 제품에서 찾은 성분을 합친다(복합제의 두 번째 위험 성분이 빠지지 않게)
+    var matched = r.matched.slice(), have = {};
+    (r.riskNames || []).forEach(function(n){ have[n] = 1; });
+    var extra = p ? [p] : (cands || []);
+    extra.forEach(function(x){ (x.r || []).forEach(function(n){ if (!have[n]){ have[n] = 1; matched.push(n); } }); });
+    var kind = p ? productKind(p) : ingredientsKind(r.riskNames);
+    if (check) kind = "";
+    return { product: p, candidates: cands, kind: kind, isMatch: isMatch, check: check,
+             basisName: basisName, linkedByCode: !!(r.code && ediMap[r.code]), matched: matched };
   }
 
   // searchIndex: [{name, meta, source:'risk'|'mfds'|'file', isRisk, cancelled, kind, prod}]
@@ -1120,9 +1156,15 @@
   var mfdsLoadState = "loading"; // loading | ok | error
 
   function buildSearchIndex(){
+    var koByRisk = {};
+    if (mfdsProducts.length){
+      if (!recIndex) buildRecIndex();
+      recIndex.stems.forEach(function(st){ st.eng.forEach(function(r){ (koByRisk[r] = koByRisk[r] || []).push(st.key); }); });
+    }
     var idx = RISK_INGREDIENTS.map(function(ing){
       var ik = ingKind[ing];
       return {
+        kw: koByRisk[ing] || [],
         name: ing,
         meta: "운전주의 성분 목록(영문)" + (RISK_ALIASES[ing] ? " · 같은 성분: " + RISK_ALIASES[ing].join(", ") : "") +
           (ik && ik.mixed ? " · 제품에 따라 마약류 구분이 다를 수 있음" : ""),
@@ -1135,7 +1177,7 @@
         name: p.k || p.e || "",
         meta: (englishWithIngr(p) ? englishWithIngr(p) + " · " : "") + "성분: " + dedupeSlash(p.i),
         source: "mfds", isRisk: true, cancelled: !!p.c, kind: productKind(p), prod: p,
-        alts: p.e ? [normalize(p.e)] : []
+        alts: p.e ? [normalize(p.e)] : [], kw: (p.ik || []).map(function(x){ return String(x).toLowerCase(); })
       });
     });
     lastRows.forEach(function(r){
@@ -1144,29 +1186,47 @@
       idx.push({
         name: r.product || r.ingredient,
         meta: r.ingredient ? ("성분: " + r.ingredient) : "",
-        source: "file", isRisk: info.isMatch, cancelled: false,
+        source: "file", isRisk: info.isMatch, check: info.check, cancelled: false,
         kind: info.isMatch ? info.kind : "", prod: info.product
       });
     });
     return idx;
   }
-  searchIndex = buildSearchIndex();
+  searchIndex = prepareIndex(buildSearchIndex());
 
-  fetch("ingredient_products.json")
-    .then(function(res){ if (!res.ok) throw new Error("HTTP " + res.status); return res.json(); })
-    .then(function(data){
-      mfdsProducts = data;
-      mfdsLoadState = "ok";
-      buildLookups();
-      searchIndex = buildSearchIndex();
-      quickHint.textContent = "운전주의 성분이 포함된 식약처 등록 제품 " + data.length.toLocaleString() + "개 기준으로 상품명 검색이 가능합니다. 위험성분이 없는 제품은 검색 결과에 나타나지 않습니다 — 결과가 없다고 해서 안전을 보장하는 것은 아닙니다. 제품을 누르면 사진과 용법을 볼 수 있습니다. (스냅샷 데이터, 실시간 아님)";
-      if (quickInput.value.trim()) renderLive();
-      if (lastRows.length) renderTable();
-    })
-    .catch(function(){
-      mfdsLoadState = "error";
-      quickHint.textContent = "식약처 제품 허가정보를 불러오지 못했습니다 — 지금은 운전주의 성분명(영문) 검색만 가능합니다.";
-    });
+  var dataWarn = document.getElementById("dataWarn");
+  var matchPending = false;   // 제품 정보를 불러오는 중에 대조를 눌렀으면, 다 불러온 뒤 자동으로 다시 대조한다
+  function loadProducts(){
+    mfdsLoadState = "loading";
+    dataWarn.hidden = true;
+    fetch("ingredient_products.json")
+      .then(function(res){ if (!res.ok) throw new Error("HTTP " + res.status); return res.json(); })
+      .then(function(data){
+        mfdsProducts = data;
+        mfdsLoadState = "ok";
+        recIndex = null;
+        buildLookups();
+        searchIndex = prepareIndex(buildSearchIndex());
+        quickHint.textContent = "운전주의 성분이 포함된 식약처 등록 제품 " + data.length.toLocaleString() + "개 기준으로 상품명 검색이 가능합니다. 위험성분이 없는 제품은 검색 결과에 나타나지 않습니다 — 결과가 없다고 해서 안전을 보장하는 것은 아닙니다. 제품을 누르면 사진과 용법을 볼 수 있습니다. (스냅샷 데이터, 실시간 아님)";
+        if (quickInput.value.trim()) renderLive();
+        if (lastRows.length) renderTable();
+        if (matchPending){ matchPending = false; runMatch(lastSource); }
+      })
+      .catch(function(e){
+        console.warn("제품 정보를 불러오지 못했습니다", e);
+        mfdsLoadState = "error";
+        quickHint.textContent = "식약처 제품 허가정보를 불러오지 못했습니다 — 지금은 운전주의 성분명(영문) 검색만 가능합니다.";
+        dataWarn.hidden = false;
+        if (quickInput.value.trim()) renderLive();
+        if (lastRows.length) renderTable();
+        if (matchPending){ matchPending = false; resMsg("식약처 제품 정보를 불러오지 못해 대조할 수 없어요. 인터넷 연결을 확인한 뒤 홈의 ‘다시 불러오기’를 눌러 주세요."); }
+      });
+  }
+  document.getElementById("dataRetry").addEventListener("click", loadProducts);
+  fetch("data_meta.json")
+    .then(function(res){ return res.ok ? res.json() : null; })
+    .then(function(m){ if (m && m.date) document.getElementById("dataDate").textContent = m.date + " 기준 스냅샷"; })
+    .catch(function(){});
 
   // hay 안에서 needle 이 '단어의 시작'에 나오는가(앞 글자가 글자·숫자가 아님)
   function atWordStart(hay, needle){
@@ -1194,16 +1254,35 @@
     return 4;
   }
 
+  // 검색용 글자를 미리 만들어 둔다(입력할 때마다 4천여 건을 다시 정규화하지 않게)
+  function squeeze(t){ return String(t || "").replace(/\s+/g, "").replace(/밀리그램|밀리그람/g, "mg"); }
+  function prepareIndex(list){
+    list.forEach(function(item){
+      item._n = normalize(item.name);
+      item._m = normalize(item.meta || "");
+      item._c = squeeze(item._n);
+      item._all = squeeze([item._n, item._m, (item.alts || []).join(" "), (item.kw || []).join(" ")].join(" "));
+    });
+    return list;
+  }
+
   function matchIndex(query){
     var nq = normalize(query);
     if (!nq) return [];
+    var cq = squeeze(nq);
+    var tokens = nq.split(" ").map(squeeze).filter(Boolean);
     var hits = [];
     searchIndex.forEach(function(item, idx){
-      var hayName = normalize(item.name);
-      var hayMeta = normalize(item.meta || "");
-      var inAlt = (item.alts || []).some(function(a){ return a.indexOf(nq) !== -1; });
-      if (hayName.indexOf(nq) === -1 && hayMeta.indexOf(nq) === -1 && !inAlt) return;
-      hits.push({ item: item, idx: idx, tier: rankItem(item, nq, hayName, hayMeta), len: hayName.length });
+      var kw = item.kw || [];
+      var inAlt = (item.alts || []).concat(kw).some(function(a){ return a.indexOf(nq) !== -1; });
+      var plain = item._n.indexOf(nq) !== -1 || item._m.indexOf(nq) !== -1 || inAlt;
+      // 띄어쓰기가 달라도('스틸녹스 10mg', '자낙스 정') 모든 조각이 있으면 찾는다
+      if (!plain && !(tokens.every(function(t){ return item._all.indexOf(t) !== -1; }))) return;
+      var tier = plain ? rankItem(item, nq, item._n, item._m) : (item._c.indexOf(cq) === 0 ? 0 : 4);
+      if (plain && tier > 1 && item._c.indexOf(cq) === 0) tier = 0;
+      // 한글 성분명(kw)이 입력으로 시작하면 이름 중간 일치와 같은 수준으로 올린다
+      if (tier > 2 && kw.some(function(a){ return a.indexOf(nq) === 0; })) tier = item.source === "risk" ? 1 : 2;
+      hits.push({ item: item, idx: idx, tier: tier, len: item._n.length });
     });
     hits.sort(function(a, b){
       return (a.tier - b.tier) ||
@@ -1224,13 +1303,16 @@
     liveList.innerHTML = "";
     liveList.hidden = true;
 
+    searchCount.textContent = "";
     if (!q) return;
 
     var matches = matchIndex(q);
+    searchCount.textContent = matches.length ? "검색 결과 " + matches.length + "건" : "일치하는 항목이 없습니다. 안전하다는 뜻은 아니에요.";
     if (!matches.length){
       var neutral = document.createElement("div");
       neutral.className = "result-banner neutral";
-      neutral.innerHTML = "<span>&#128269;</span><span>일치하는 항목이 없습니다.</span>";
+      neutral.innerHTML = "<span>&#128269;</span><span>" + (mfdsLoadState === "ok" ? "일치하는 항목이 없습니다. 안전하다는 뜻은 아니에요." :
+        mfdsLoadState === "error" ? "제품 정보를 불러오지 못해 상품명은 찾을 수 없어요. 안전하다는 뜻이 아니에요." : "제품 정보를 불러오는 중이에요. 잠시 뒤 다시 확인해 주세요.") + "</span>";
       searchResult.appendChild(neutral);
       return;
     }
@@ -1249,7 +1331,8 @@
         '</span>' +
         (item.isRisk
           ? '<span class="status-pill warn">해당</span>'
-          : '<span class="status-pill ok">해당없음</span>');
+          : item.check ? '<span class="status-pill check">확인 필요</span>'
+          : '<span class="status-pill ok">목록에서 못 찾음</span>');
       if (item.prod){
         li.tabIndex = 0;
         li.setAttribute("role", "button");
@@ -1516,12 +1599,13 @@
     detailSub.textContent = englishWithIngr(p);
 
     detailImg.textContent = "";
-    if (p.g){
+    var imgSrc = !p.g ? "" : /^https?:\/\//.test(p.g) ? (p.g.indexOf("https://nedrug.mfds.go.kr/") === 0 ? p.g : "") : IMG_PREFIX + p.g;
+    if (imgSrc){
       var img = new Image();
       img.alt = (p.k || "제품") + " 사진";
       img.referrerPolicy = "no-referrer";
       img.onerror = function(){ if (currentSeq === seq) setNoImage("제품 사진을 불러오지 못했습니다."); };
-      img.src = IMG_PREFIX + p.g;
+      img.src = imgSrc;
       detailImg.appendChild(img);
     } else {
       setNoImage("식약처에 등록된 제품 사진이 없습니다.");
@@ -1599,6 +1683,7 @@
   });
   fileInput.addEventListener("change", function(){
     if (fileInput.files && fileInput.files[0]) handleFile(fileInput.files[0]);
+    fileInput.value = "";   // 같은 파일을 다시 골라도 change 가 일어나게 한다
   });
 
   function showFileError(msg){
@@ -1607,15 +1692,18 @@
     showView("file");   // 오류 문구는 안내 화면에 있으므로, 결과 화면에서 다시 올린 경우에도 보이게 그쪽으로 돌아간다
   }
 
+  var fileSeq = 0;
   function handleFile(file){
     fileError.hidden = true;
     dzFname.hidden = false;
     dzFname.textContent = file.name;
     dzText.hidden = true;
 
+    hidePwCard();
+    var job = ++fileSeq;   // 파일을 연달아 올리면 마지막 파일만 반영한다(먼저 올린 큰 파일이 나중에 끝나 덮지 않게)
     var reader = new FileReader();
-    reader.onload = function(e){ openWorkbookBytes(new Uint8Array(e.target.result), file.name); };
-    reader.onerror = function(){ showFileError("파일을 읽을 수 없습니다."); };
+    reader.onload = function(e){ if (job === fileSeq) openWorkbookBytes(new Uint8Array(e.target.result), file.name); };
+    reader.onerror = function(){ if (job === fileSeq) showFileError("파일을 읽을 수 없습니다."); };
     reader.readAsArrayBuffer(file);
   }
 
@@ -1669,7 +1757,7 @@
           parsed.push({
             product: product,
             ingredient: ingredientCell,
-            code: idxCode === -1 ? "" : String(r[idxCode] === undefined ? "" : r[idxCode]).trim(),
+            code: idxCode === -1 ? "" : normCode(r[idxCode]),
             date: idxDate === -1 ? "" : String(r[idxDate] === undefined ? "" : r[idxDate]).trim(),
             org: idxOrg === -1 ? "" : String(r[idxOrg] === undefined ? "" : r[idxOrg]).trim(),
             matched: matched,
@@ -1681,7 +1769,7 @@
         lastRows = parsed;
         fileNameLabel.textContent = name;
         renderTable();
-        searchIndex = buildSearchIndex();
+        searchIndex = prepareIndex(buildSearchIndex());
         if (quickInput.value.trim()) renderLive();
         showView("excel");   // 파일을 읽으면 결과 화면으로 바뀌어, 처리가 끝났고 결과가 어떤지 바로 보인다
       } catch(err){
@@ -1747,8 +1835,11 @@
     var hsize = le32(u8, 8), h = 12;
     var algId = le32(u8, h + 8), algHash = le32(u8, h + 12), keyBits = le32(u8, h + 16);
     var keyBytes = { 0x660E: 16, 0x660F: 24, 0x6610: 32 }[algId];
-    if (!keyBytes || algHash !== 0x8004 || keyBits !== keyBytes * 8){ err = new Error("unsupported algorithm"); err.code = "unsupported"; throw err; }
+    // 명세상 AlgID 0 은 keyBits 로 AES 길이를 정하고, AlgIDHash 0 은 SHA-1 이다
+    if (algId === 0) keyBytes = { 128: 16, 192: 24, 256: 32 }[keyBits];
+    if (!keyBytes || (algHash !== 0x8004 && algHash !== 0) || keyBits !== keyBytes * 8){ err = new Error("unsupported algorithm"); err.code = "unsupported"; throw err; }
     var v = 12 + hsize, saltSize = le32(u8, v);
+    if (saltSize !== 16 || u8.length < v + 56 + saltSize){ err = new Error("truncated"); err.code = "unsupported"; throw err; }
     return {
       keyBytes: keyBytes,
       salt: u8.slice(v + 4, v + 4 + saltSize),
@@ -1802,6 +1893,7 @@
     }
     var size = le32(pkgU8, 0);
     var cipherLen = ((pkgU8.length - 8) >> 4) << 4;
+    if (cipherLen < 16){ var bad = new Error("truncated package"); bad.code = "unsupported"; throw bad; }
     var plain = await aesEcbDecrypt(key, pkgU8.subarray(8, 8 + cipherLen));
     return plain.subarray(0, Math.min(size, plain.length));
   }
@@ -1842,13 +1934,17 @@
     pwOpen.disabled = true;
     showPwError("");
     var job = pendingEncrypted;
-    decryptStandard(job.info, job.pkg, pw).then(function(bytes){
+    // 열쇠 만들기(SHA-1 5만 번)는 화면을 잠깐 멈추므로, 버튼이 눌린 모습이 먼저 그려지게 한 틱 양보한다
+    new Promise(function(res){ setTimeout(res, 40); })
+      .then(function(){ return decryptStandard(job.info, job.pkg, pw); })
+      .then(function(bytes){
       pwOpen.disabled = false;
       if (pendingEncrypted !== job) return;
       hidePwCard();
       parseWorkbook(bytes, job.name);
     }).catch(function(e){
       pwOpen.disabled = false;
+      if (pendingEncrypted !== job) return;
       if (e && e.code === "badpw") showPwError("비밀번호가 맞지 않아요. 생년월일 8자리(예: 19800101)인지 확인해 주세요.");
       else if (e && e.code === "unsupported") showPwError("이 브라우저나 파일 형식에서는 비밀번호를 풀 수 없어요. 엑셀에서 비밀번호를 해제해 저장한 뒤 다시 올려 주세요.");
       else { console.error(e); showPwError("파일을 여는 중 문제가 생겼어요. 다시 시도해 주세요."); }
@@ -1891,21 +1987,24 @@
     return box;
   }
 
-  // 운전주의 성분에 해당하는 투약 한 건을 카드로. 누르면 제품 상세(제품이 여럿이면 목록을 펼친다).
+  // 투약 한 건을 카드로. 누르면 제품 상세(제품이 여럿이면 목록을 펼친다).
   function excelHitCard(r, info){
     var li = document.createElement("li");
-    li.className = "res-item";
-    var meta = [(info.matched || []).join(", "), shortDate(r.date), r.org].filter(Boolean).join(" · ");
-    var clickable = !!(info.product || info.candidates);
+    li.className = "res-item" + (info.check ? " is-check" : "");
+    var why = info.check ? "이름이 같은 운전주의 제품이 있어요. 같은 약인지 확인해 주세요 · 그 제품의 성분 " + (info.matched || []).join(", ")
+      : (info.matched || []).join(", ") + (info.basisName ? " · 제품명으로 확인" : "");
+    var meta = [why, shortDate(r.date), r.org].filter(Boolean).join(" · ");
+    var single = info.product || (info.candidates && info.candidates.length === 1 ? info.candidates[0] : null);
+    var clickable = !!(single || info.candidates);
     var row = document.createElement(clickable ? "button" : "div");
     if (clickable) row.type = "button";
     row.className = "res-row" + (clickable ? "" : " static");
-    row.innerHTML = '<span class="res-text"><span class="res-name ' + kindClass(info.kind) + '">' + kindTagHtml(info.kind) +
-      exemptTagHtml(info.product) + escapeHtml(r.product) + '</span><span class="res-meta">' + escapeHtml(meta) + '</span></span>' +
+    row.innerHTML = '<span class="res-text"><span class="res-name ' + kindClass(info.kind) + '">' + (info.check ? '<span class="kind-tag check">확인 필요</span>' : "") + kindTagHtml(info.kind) +
+      exemptTagHtml(info.product) + escapeHtml(r.product || r.ingredient) + '</span><span class="res-meta">' + escapeHtml(meta) + '</span></span>' +
       (clickable ? CHEV_SVG : "");
     li.appendChild(row);
-    if (info.product){
-      row.addEventListener("click", function(){ openDetail(info.product); });
+    if (single){
+      row.addEventListener("click", function(){ openDetail(single); });
     } else if (info.candidates){
       var box = candidateList(info.candidates);
       li.appendChild(box);
@@ -1933,34 +2032,48 @@
     excelChips.appendChild(c);
   }
 
-  // 투약이력 결과 화면: 위에서부터 '몇 건 중 몇 건 해당' 문구 → 해당 약 카드 → (접힌) 해당 없음 목록
+  // 투약이력 결과 화면: 위에서부터 '몇 건 중 몇 건 해당' 문구 → 해당·확인 필요 카드 → (접힌) 나머지 목록
   function renderTable(){
     var infos = lastRows.map(function(r, i){ return { r: r, info: rowInfo(r), i: i }; });
     var hits = infos.filter(function(x){ return x.info.isMatch; })
       .sort(function(a, b){ return (rank(b.info.kind) - rank(a.info.kind)) || (a.i - b.i); });   // 마약·향정 먼저
-    var rest = infos.filter(function(x){ return !x.info.isMatch; });
+    var checks = infos.filter(function(x){ return x.info.check; });
+    var rest = infos.filter(function(x){ return !x.info.isMatch && !x.info.check; });
+    var unlinked = rest.filter(function(x){ return !x.info.linkedByCode; }).length;
     statTotal.textContent = infos.length;
 
+    var limit = "‘해당 없음’은 목록에서 찾지 못했다는 뜻이고, 안전을 보장하지 않아요." +
+      (unlinked ? " 나머지 중 " + unlinked + "건은 약품코드가 연결되지 않아 성분명과 제품명으로만 확인했어요." : "");
+    var advice = " 복용·운전 가능 여부는 의사·약사와 상의하세요.";
     excelChips.textContent = "";
     if (!infos.length){
       setExcelBanner("neutral", "읽을 수 있는 투약 정보가 없어요. 심평원에서 내려받은 원본 엑셀인지 확인해 주세요.");
+    } else if (mfdsLoadState !== "ok"){
+      setExcelBanner("warn", mfdsLoadState === "loading" ? "<b>제품 정보를 불러오는 중이에요.</b> 아직 성분명만 비교한 결과예요." :
+        "<b>제품 정보를 불러오지 못해 성분명만 비교했어요.</b>" + (hits.length ? " 운전주의 성분 " + hits.length + "건은 찾았어요." : ""),
+        "복합제를 놓칠 수 있어요. 해당 없음으로 판단하지 마세요." + (mfdsLoadState === "error" ? " 홈에서 ‘다시 불러오기’를 눌러 주세요." : ""));
+    } else if (checks.length){
+      setExcelBanner("warn", "<b>" + infos.length + "건 중 " + checks.length + "건은 확인이 필요해요.</b>" + (hits.length ? " 운전주의 성분은 " + hits.length + "건이에요." : ""),
+        limit + advice);
     } else if (hits.length){
-      setExcelBanner("danger", "<b>" + infos.length + "건 중 " + hits.length + "건이 운전주의 성분이에요.</b>", "참고용이에요. 복용·운전 가능 여부는 의사·약사와 상의하세요.");
+      setExcelBanner("danger", "<b>" + infos.length + "건 중 " + hits.length + "건이 운전주의 성분이에요.</b>", limit + advice);
     } else {
-      setExcelBanner("ok", "<b>" + infos.length + "건 모두 운전주의 성분이 아니에요.</b>", "성분명과 약품코드로 확인한 결과예요. 참고용이에요.");
+      setExcelBanner("ok", "<b>" + infos.length + "건에서 운전주의 성분을 찾지 못했어요.</b>", "확인한 범위의 결과예요. " + limit);
     }
     if (infos.length){
       excelChip("hit", "해당 " + hits.length);
+      if (checks.length) excelChip("unk", "확인 필요 " + checks.length);
       excelChip("ok", "해당 없음 " + rest.length);
     }
 
     excelHits.textContent = "";
-    excelHitHead.hidden = !hits.length;
-    hits.forEach(function(x){ excelHits.appendChild(excelHitCard(x.r, x.info)); });
+    excelHitHead.hidden = !hits.length && !checks.length;
+    excelHitHead.textContent = hits.length ? "운전주의 성분이 든 약" + (checks.length ? "과 확인이 필요한 약" : "") : "확인이 필요한 약";
+    hits.concat(checks).forEach(function(x){ excelHits.appendChild(excelHitCard(x.r, x.info)); });
 
     resultsBody.innerHTML = "";
     okDetails.hidden = !rest.length;
-    okDetails.open = !hits.length;   // 해당하는 약이 없으면 목록을 바로 펼쳐 보여준다
+    okDetails.open = !hits.length && !checks.length;   // 위에 보일 약이 없으면 목록을 바로 펼쳐 보여준다
     okSummary.textContent = "해당 없음 " + rest.length + "건 보기";
     rest.forEach(function(x){
       var tr = document.createElement("tr");
@@ -2064,7 +2177,8 @@
 
     // 제품이 1~2개뿐이라 위 방법으로 짝을 확신할 수 없는 성분(모두 운전주의 목록에 있는 성분)의 한글 이름을 직접 등록한다.
     // 이름은 식약처 제품의 한글 성분명(테마제팜·틸레타민·졸라제팜·염산싸이라진)에서 가져온 것이고, 자일라진은 같은 성분의 통용 표기다.
-    var KO_NAMES = { "Temazepam": ["테마제팜"], "Tiletamine": ["틸레타민"], "Zolazepam": ["졸라제팜"], "Xylazine": ["싸이라진", "자일라진"] };
+    var KO_NAMES = { "Temazepam": ["테마제팜"], "Tiletamine": ["틸레타민"], "Zolazepam": ["졸라제팜"], "Xylazine": ["싸이라진", "자일라진"],
+      "Brompheniramine": ["브롬페니라민"], "Dexchlorpheniramine": ["덱스클로르페니라민"] };
     Object.keys(KO_NAMES).forEach(function(r){
       if (RISK_INGREDIENTS.indexOf(r) === -1) return;
       KO_NAMES[r].forEach(function(k){ (stemEng[k] = stemEng[k] || {})[r] = 1; });
@@ -2075,7 +2189,7 @@
       x.stems.forEach(function(st){ if (stemEng[st]) (stemProducts[st] = stemProducts[st] || []).push(x.p); });
       var ownStem = "";
       x.stems.forEach(function(st){ if (st.length >= 3 && x.key.indexOf(st) !== -1 && st.length > ownStem.length) ownStem = st; });
-      if (!ownStem && x.key.length >= 3){
+      if (!ownStem && x.key.length >= 2){
         var c = coreMap[x.key] || (coreMap[x.key] = { key: x.key, label: x.main, prods: [] });
         c.prods.push(x.p);
       } else if (ownStem && normText(ownStem) !== x.key){
@@ -2089,8 +2203,10 @@
       var ik = ingKind[eng[0]];
       return { key: normText(st), label: st, eng: eng, prods: stemProducts[st] || [], kind: ik ? ik.kind : "" };
     });
+    var allCores = Object.keys(coreMap).map(function(k){ return coreMap[k]; });
     recIndex = {
-      cores: Object.keys(coreMap).map(function(k){ return coreMap[k]; }),
+      cores: allCores.filter(function(c){ return c.key.length >= 3; }),
+      shorts: allCores.filter(function(c){ return c.key.length === 2; }),   // '코푸정'·'타진': 뒤에 제형이나 용량이 있을 때만 인정
       own: Object.keys(ownMap).map(function(k){ return ownMap[k]; }),
       stems: stems
     };
@@ -2182,11 +2298,76 @@
     h.kind = prodsKind(matched);
   }
 
+  // 줄 구분과 낱말 끝을 기억하는 글. t=글자만 이어 붙인 것, line[i]=i번째 글자가 있는 줄, end[i]=i 앞에서 낱말이 끝남.
+  function layoutText(raw){
+    var t = "", line = [], end = {};
+    String(raw).split(/\r?\n/).forEach(function(l, li){
+      l.toLowerCase().split(/[^0-9a-zㄱ-ㆎ가-힣]+/).forEach(function(w){
+        if (!w) return;
+        for (var i = 0; i < w.length; i++) line.push(li);
+        t += w;
+        end[t.length] = 1;
+      });
+    });
+    return { t: t, line: line, end: end };
+  }
+  // key 가 나오는 모든 위치. 줄을 넘는 일치는 긴 이름(6글자 이상, 표 칸이 줄바꿈된 경우)만 인정한다
+  // — 짧은 이름까지 이어 붙이면 서로 다른 줄의 글자가 한 이름이 된다.
+  function occurrences(L, key){
+    var out = [], from = 0, i;
+    while ((i = L.t.indexOf(key, from)) !== -1){
+      if (key.length >= 6 || L.line[i] === L.line[i + key.length - 1]) out.push({ s: i, e: i + key.length });
+      from = i + 1;
+    }
+    return out;
+  }
+  // 상품명이 낱말 끝·제형·숫자·영문 앞에서 끝나는가. 아니면 다른 이름의 앞부분일 수 있다('네오콜' / '네오콜린').
+  function atNameEnd(L, o){
+    if (L.end[o.e]) return true;
+    var rest = L.t.slice(o.e, o.e + 8);
+    return /^[0-9a-z]/.test(rest) || DOSAGE_FORMS.some(function(f){ return rest.indexOf(f) === 0; });
+  }
+  // 두 글자 상품명: 낱말이 그 이름으로 시작하고 바로 뒤가 제형('코푸정','코푸시럽')이거나 용량('타진 10/5mg')일 때만.
+  function shortBrandHits(raw){
+    var found = {};
+    String(raw).split(/\r?\n/).forEach(function(line, li){
+      var toks = line.trim().split(/\s+/);
+      toks.forEach(function(tok, i){
+        var head = normText(tok.normalize("NFKC").split(/[(\[]/)[0]);
+        if (head.length < 2) return;
+        recIndex.shorts.forEach(function(c){
+          if (head.indexOf(c.key) !== 0) return;
+          var rest = head.slice(c.key.length), ok = false, form = "";
+          if (!rest){
+            ok = !!toks[i + 1] && STRENGTH_TOKEN_RE.test(toks[i + 1].normalize("NFKC").toLowerCase());
+          } else if (/^\d/.test(rest)){
+            ok = true;
+          } else {
+            DOSAGE_FORMS.forEach(function(f){
+              if (ok || rest.indexOf(f) !== 0) return;
+              var after = rest.slice(f.length);
+              if (!after || /^[0-9a-z]/.test(after)){ ok = true; form = f; }
+            });
+          }
+          if (!ok) return;
+          var h = found[c.key] || (found[c.key] = { core: c, key: c.key + form, keys: [], lines: {} });
+          if (h.keys.indexOf(c.key + form) === -1) h.keys.push(c.key + form);
+          h.lines[li] = 1;
+        });
+      });
+    });
+    return Object.keys(found).map(function(k){ return found[k]; });
+  }
+
   // 대조 순서: (1) 정확 일치 → (2) 정확히 일치한 글자는 가린 뒤 글자 일부가 다른 유사 일치(5글자 이상)
   //            → (3) 3~4글자 이름은 단어 단위로 1글자 차이까지 유사 일치.
   // 정확히 일치한 글자를 가리는 이유: '타이레놀콜드에스'가 맞았는데 비슷한 이름의 다른 제품이 따라붙는 것을 막기 위해서다.
+  // 유사 일치(fuzzy)는 화면에서 '확인 필요'로 센다.
+  var FUZZY_LIMIT = 20000;
+  var recTruncated = false;
   function recognize(raw){
-    var text = normText(raw);
+    var L = layoutText(raw);
+    var text = L.t;
     var hits = [];
     var seen = {};
     function add(h){ var id = h.type + ":" + h.label; if (seen[id]) return; seen[id] = 1; hits.push(h); }
@@ -2201,35 +2382,55 @@
     english = english.filter(function(x){ return x.key.length >= 5; });
     function engHit(x, fuzzy){ var ik = ingKind[x.name]; return { type: "english", key: x.key, label: x.name, fuzzy: fuzzy, eng: [x.name], prods: [], kind: ik ? ik.kind : "" }; }
 
-    // (1) 정확 일치
-    recIndex.cores.forEach(function(c){ if (text.indexOf(c.key) !== -1) add(brandHit(c, false)); });
-    recIndex.own.forEach(function(c){ if (text.indexOf(c.key) !== -1) add(brandHit(c, false)); });
-    recIndex.stems.forEach(function(s){ if (text.indexOf(s.key) !== -1) add(stemHit(s, false)); });
-    // 영문 성분명이 목록에 없는 다른 약 이름의 일부인 경우는 제외한다(전수 점검에서 확인된 것만):
-    // brom+pheniramine, dex+chlorpheniramine, apra+clonidine. OCR이 단어 사이 공백을 빼먹어도 되도록 앞쪽 글자만 본다.
-    var LOOKALIKE_PREFIX = { pheniramine: ["brom", "chlor"], chlorpheniramine: ["dex"], clonidine: ["apra"] };
-    function engBlocked(key){ return text.indexOf(key) !== -1 && !engFound(key); }   // 글자는 있지만 전부 다른 약 이름의 일부
-    function engFound(key){
-      var pre = LOOKALIKE_PREFIX[key] || [], from = 0, i;
-      while ((i = text.indexOf(key, from)) !== -1){
-        var blocked = pre.some(function(p){ return i >= p.length && text.slice(i - p.length, i) === p; });
-        if (!blocked) return true;
-        from = i + 1;
-      }
-      return false;
+    // 영문 성분명이 목록에 없는 다른 약 이름의 일부인 경우는 제외한다(전수 점검에서 확인된 것):
+    // apra+clonidine, apo+morphine. OCR이 단어 사이 공백을 빼먹어도 되도록 바로 앞 글자만 본다(줄이 다르면 상관없다).
+    var LOOKALIKE_PREFIX = { clonidine: ["apra"], morphine: ["apo"] };
+    function engOccurrences(key){
+      var pre = LOOKALIKE_PREFIX[key] || [];
+      return occurrences(L, key).filter(function(o){
+        return !pre.some(function(p){ return o.s >= p.length && text.slice(o.s - p.length, o.s) === p && L.line[o.s - p.length] === L.line[o.s]; });
+      });
     }
-    english.forEach(function(x){ if (engFound(x.key)) add(engHit(x, false)); });
-    // 더 긴 정확 일치 안에 들어 있는 짧은 일치는 버린다(예: '트라마돌' 속 '라마돌')
-    var exact = hits.slice();
-    hits = exact.filter(function(h){
-      return !exact.some(function(o){ return o !== h && o.key.length > h.key.length && o.key.indexOf(h.key) !== -1; });
-    });
-    seen = {}; hits.forEach(function(h){ seen[h.type + ":" + h.label] = 1; });
+    function engBlocked(key){ return text.indexOf(key) !== -1 && !engOccurrences(key).length; }
 
-    // (2) 유사 일치 — 정확히 일치한 글자를 가린 글에서 찾는다
-    var masked = text;
-    hits.forEach(function(h){ masked = masked.split(h.key).join(new Array(h.key.length + 1).join("#")); });
-    if (masked.length > 6000) masked = masked.slice(0, 6000);
+    // (1) 정확 일치
+    var exact = [];
+    function consider(h, occ){ if (occ.length){ h.occ = occ; exact.push(h); } }
+    recIndex.cores.forEach(function(c){ if (text.indexOf(c.key) !== -1) consider(brandHit(c, false), occurrences(L, c.key)); });
+    recIndex.own.forEach(function(c){ if (c.key.length >= 3 && text.indexOf(c.key) !== -1) consider(brandHit(c, false), occurrences(L, c.key)); });
+    recIndex.stems.forEach(function(s){ if (text.indexOf(s.key) !== -1) consider(stemHit(s, false), occurrences(L, s.key)); });
+    english.forEach(function(x){ if (text.indexOf(x.key) !== -1) consider(engHit(x, false), engOccurrences(x.key)); });
+    // 더 긴 일치 '안에 들어 있는 그 위치'만 버린다. 같은 이름이 다른 곳에 따로 적혀 있으면 남는다
+    // (예: '디히드로코데인정' 과 다른 줄의 '코데인인산염정'은 둘 다 남는다).
+    exact.forEach(function(h){
+      h.free = h.occ.filter(function(a){
+        return !exact.some(function(o){
+          return o !== h && o.key.length > h.key.length && o.occ.some(function(b){ return b.s <= a.s && b.e >= a.e; });
+        });
+      });
+    });
+    exact.filter(function(h){ return h.free.length; }).forEach(function(h){
+      h.lines = {};
+      h.free.forEach(function(o){ h.lines[L.line[o.s]] = 1; });
+      if (h.type === "brand" && !h.free.some(function(o){ return atNameEnd(L, o); })){ h.fuzzy = true; h.partial = true; }
+      add(h);
+    });
+    shortBrandHits(raw).forEach(function(x){
+      var h = brandHit(x.core, false);
+      h.key = x.key; h.keys = x.keys; h.lines = x.lines;   // '코푸시럽'과 '코푸정'처럼 한 이름이 여러 제형으로 적힐 수 있다
+      add(h);
+    });
+
+    // (2) 유사 일치 — 정확히 일치한 글자를 가리고, 줄 사이에는 칸막이를 넣은 글에서 찾는다
+    var hidden = {};
+    hits.forEach(function(h){ (h.free || []).forEach(function(o){ for (var i = o.s; i < o.e; i++) hidden[i] = 1; }); });
+    var masked = "";
+    for (var ci = 0; ci < text.length; ci++){
+      if (ci && L.line[ci] !== L.line[ci - 1]) masked += "|||";
+      masked += hidden[ci] ? "#" : text.charAt(ci);
+    }
+    recTruncated = masked.length > FUZZY_LIMIT;
+    if (recTruncated) masked = masked.slice(0, FUZZY_LIMIT);
     function fuzzyWindow(key){
       var allowed = key.length >= 8 ? 2 : (key.length >= 5 ? 1 : 0);
       return allowed > 0 && approxMinEdits(masked, key, allowed) <= allowed;
@@ -2249,7 +2450,8 @@
       });
     }
     if (words.length){
-      // 3글자 상품명은 비슷한 이름의 다른 제품이 너무 많아(예: 베아제/베아셋) 유사 일치에서 뺀다. 성분명은 3~4글자도 본다.
+      // 3글자 상품명은 비슷한 이름의 다른 제품이 너무 많아(예: 베아제/베아셋) 위험 약 카드로는 올리지 않고,
+      // 아래 analyzeLines 에서 '비슷한 운전주의 약 이름이 있음(확인 필요)'으로 알린다. 성분명은 3~4글자도 본다.
       recIndex.cores.forEach(function(c){ if (c.key.length === 4 && !seen["brand:" + c.label] && fuzzyWord(c.key)) add(brandHit(c, true)); });
       recIndex.stems.forEach(function(s){ if (s.key.length <= 4 && !seen["ingredient:" + s.label] && fuzzyWord(s.key)) add(stemHit(s, true)); });
     }
@@ -2260,13 +2462,24 @@
     hits.forEach(function(h){ pickByStrength(h, rawLines); });
 
     // 같은 약이 상품명 카드와 성분 카드로 두 번 나오지 않게 한다(심평원 조회 화면처럼 제품명과 성분명이 한 줄에 같이 있는 경우).
-    // 정확히 일치한 상품명 카드의 제품에 든 위험 성분은, 그 성분 카드를 따로 보여주지 않는다(성분은 상품명 카드 안에 표시).
-    var covered = {};
+    // 성분 카드의 모든 위치가 '그 성분이 든 상품명이 정확히 적힌 줄'일 때만 숨긴다. 다른 줄에 따로 적힌 성분은 남긴다.
+    var coveredLines = {};
     hits.forEach(function(h){
-      if (h.type === "brand" && !h.fuzzy) h.prods.concat(h.others || []).forEach(function(p){ (p.r || []).forEach(function(r){ covered[r] = 1; }); });
+      if (h.type !== "brand" || h.fuzzy) return;
+      h.prods.concat(h.others || []).forEach(function(p){
+        (p.r || []).forEach(function(r){
+          var c = coveredLines[r] || (coveredLines[r] = {});
+          Object.keys(h.lines || {}).forEach(function(li){ c[li] = 1; });
+        });
+      });
     });
     hits = hits.filter(function(h){
-      return h.type === "brand" || !(h.eng || []).length || !h.eng.every(function(r){ return covered[r]; });
+      if (h.type === "brand" || !(h.eng || []).length) return true;
+      var lines = Object.keys(h.lines || {});
+      return !h.eng.every(function(r){
+        var c = coveredLines[r];
+        return !!c && lines.every(function(li){ return c[li]; });
+      });
     });
 
     hits.sort(function(a, b){
@@ -2311,8 +2524,11 @@
   // 여러 줄('이름 … / 약품코드 …')로 쪼개져 읽히므로, 줄 단위로 판단하면 약 이름 없는 줄을 '못 읽음'으로 세거나 숫자 없는 줄의 약 이름을 놓친다.
   // 약 이름 칸: '이름+제형'(티로파정, 스타빅현탁액, 뉴부틴서방정, 마리트롤주, 자낙스정0.25밀리그램, 이름(성분)) 또는 '이름 + 용량'(자낙스 0.25mg).
   var NAME_FORMS_LONG = ["서방정","장용정","필름코팅정","구강붕해정","츄어블정","연질캡슐","경질캡슐","서방캡슐","캡슐","현탁액","시럽","주사액","내복액","점안액","과립","패취","패치","크림","연고","로션","좌제","엘릭서","스프레이","필름","주사"];
-  var NAME_FORMS_SHORT = ["정","액","주","산","환","겔"];   // 한 글자 제형은 앞에 3글자 이상 있어야 이름으로 본다('이번주', '일정'은 제외)
-  var STRENGTH_TOKEN_RE = /^\d+(?:\.\d+)?\s*(?:밀리그램|밀리그람|mg|mcg|μg|µg)$/;
+  var NAME_FORMS_SHORT = ["정","액","주","산","환","겔"];   // 한 글자 제형은 앞에 2글자 이상 있어야 이름으로 본다(흔한 낱말은 NOT_DRUG_WORDS 로 제외)
+  var STRENGTH_TOKEN_RE = /^\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)*\s*(?:밀리그램|밀리그람|mg|mcg|μg|µg)$/;
+  // 한 글자 제형으로 끝나지만 약 이름이 아닌 흔한 낱말(세 글자 이름 '코푸정'을 알아보려고 길이 조건을 낮춘 대신 걸러낸다)
+  var NOT_DRUG_WORDS = {};
+  "이번주 다음주 지난주 일주 한주 두주 매주 수주 발주 거주 입주 음주 아주 자주 위주 소주 맥주 일정 지정 조정 결정 안정 측정 설정 인정 규정 예정 과정 행정 수정 선정 검정 추정 확정 교정 특정 가정 요정 공정 부정 긍정 감정 열정 애정 표정 여정 사정 금액 잔액 총액 전액 차액 혈액 타액 체액 용액 수액 계산 생산 정산 재산 예산 우산 국산 유산 질환 순환 환산 교환 전환 귀환 환자 주성분".split(" ").forEach(function(w){ NOT_DRUG_WORDS[w] = 1; });
   function drugTokens(line){
     var tokens = line.trim().split(/\s+/), out = [];
     tokens.forEach(function(tok, i){
@@ -2321,7 +2537,7 @@
       var isName = false;
       if (/^[가-힣a-z]+$/.test(core)){
         NAME_FORMS_LONG.forEach(function(x){ if (!isName && core.length - x.length >= 2 && core.slice(-x.length) === x) isName = true; });
-        NAME_FORMS_SHORT.forEach(function(x){ if (!isName && core.length - x.length >= 3 && core.slice(-x.length) === x) isName = true; });
+        NAME_FORMS_SHORT.forEach(function(x){ if (!isName && core.length - x.length >= 2 && core.slice(-x.length) === x && !NOT_DRUG_WORDS[core]) isName = true; });
       }
       var text = tok;
       if (!isName && /^[가-힣a-z]{2,}$/.test(core)){
@@ -2332,6 +2548,7 @@
       } else if (isName && !/\d/.test(f) && tokens[i + 1] && STRENGTH_TOKEN_RE.test(tokens[i + 1].normalize("NFKC").toLowerCase())){
         text = tok + " " + tokens[i + 1];                           // '가나다라정 50mg'
       }
+      if (isName && DOSAGE_FORMS.indexOf(core) !== -1) isName = false;   // '점안액'처럼 제형만 적힌 낱말
       if (isName) out.push({ text: text });
     });
     return out;
@@ -2340,7 +2557,7 @@
   // 이 줄이 운전주의 약 결과(hit)가 설명하는 줄인가
   function lineMentionsHit(n, h){
     if (!h.key) return false;
-    if (n.indexOf(h.key) !== -1) return true;
+    if ((h.keys || [h.key]).some(function(k){ return n.indexOf(k) !== -1; })) return true;
     return !!h.fuzzy && approxMinEdits(n, h.key, h.key.length >= 8 ? 2 : 1) <= (h.key.length >= 8 ? 2 : 1);
   }
 
@@ -2379,9 +2596,29 @@
     return key + form + (m ? " " + strengthLabel(m[2], m[3]) : "");
   }
 
-  // 읽은 글자를 살펴 {ok: 목록에 없는 약으로 확인, unknown: 약 이름 칸인데 확인 못 한 것, weakDrug: 흐리게 읽힌 약 칸 수}를 만든다.
+  // 두 글자(음절)가 글자 인식에서 헷갈릴 만큼 비슷한가: 초성·중성·종성 중 2개 이상이 같음('반'/'란', '토'/'티')
+  function looksAlike(x, y){
+    var a = x.charCodeAt(0) - 0xAC00, b = y.charCodeAt(0) - 0xAC00;
+    if (a < 0 || b < 0 || a > 11171 || b > 11171) return false;
+    return ((Math.floor(a / 588) === Math.floor(b / 588)) + (Math.floor(a % 588 / 28) === Math.floor(b % 588 / 28)) + (a % 28 === b % 28)) >= 2;
+  }
+  // 비슷한 글자 하나만 다른 3글자 운전주의 상품명(OCR 한 글자 오류가 다른 실존 약 이름이 되는 경우: '아티반' → '아티란')
+  function similarRiskCore(key){
+    if (key.length !== 3) return null;
+    for (var i = 0; i < recIndex.cores.length; i++){
+      var c = recIndex.cores[i];
+      if (c.key.length !== 3 || c.key === key) continue;
+      var diff = [];
+      for (var j = 0; j < 3; j++) if (c.key.charAt(j) !== key.charAt(j)) diff.push(j);
+      if (diff.length === 1 && looksAlike(c.key.charAt(diff[0]), key.charAt(diff[0]))) return c;
+    }
+    return null;
+  }
+
+  // 읽은 글자를 살펴 {ok: 목록에 없는 약으로 확인, near: 비슷한 운전주의 약 이름이 있어 확인 필요,
+  //  unknown: 약 이름 칸인데 확인 못 한 것, skipped: 약 이름으로 보지 않아 대조 상태가 없는 줄, weakDrug: 흐리게 읽힌 약 칸 수}
   function analyzeLines(raw, hits){
-    var res = { ok: [], unknown: [], weakDrug: 0, readLines: 0 };
+    var res = { ok: [], near: [], unknown: [], skipped: [], weakDrug: 0, readLines: 0 };
     var seenKey = {}, seenUnk = {};
     String(raw).split(/\r?\n/).forEach(function(line){
       var t = line.trim();
@@ -2389,7 +2626,13 @@
       if (normText(t).length < 2) return;
       res.readLines++;
       var weak = isWeak(t);
-      drugTokens(t).forEach(function(d){
+      var tokens = drugTokens(t);
+      if (!tokens.length){
+        var whole = normText(t);
+        if (/[가-힣a-z]{2,}/i.test(t) && !hits.some(function(h){ return lineMentionsHit(whole, h); })) res.skipped.push(t);
+        return;
+      }
+      tokens.forEach(function(d){
         var dn = normText(d.text);
         if (weak) res.weakDrug++;
         if (hits.some(function(h){ return lineMentionsHit(dn, h); })) return;   // 운전주의 약 카드가 설명하는 칸
@@ -2399,7 +2642,9 @@
           found.forEach(function(c){
             if (seenKey[c.key]) return;
             seenKey[c.key] = 1;
-            res.ok.push({ name: displayName(d.text, c.key), ing: ingLabel(allNames.n[c.key]), weak: weak });
+            var sim = similarRiskCore(c.key);
+            var item = { name: displayName(d.text, c.key), ing: ingLabel(allNames.n[c.key]), weak: weak, line: t };
+            if (sim){ item.similar = sim; res.near.push(item); } else res.ok.push(item);
           });
         } else if (!seenUnk[dn]){
           seenUnk[dn] = 1;
@@ -2430,33 +2675,46 @@
     c.className = "sum-chip " + cls; c.textContent = text;
     ocrChips.appendChild(c);
   }
-  // 결과 문구 세 단계 + 개수 칩. 반환: 읽은 약이 하나도 없으면 true
+  var photoIssue = [];   // 여러 장 중 확인하지 못한 사진 번호
+  // 결과 문구 + 개수 칩. 반환: 보여줄 약이 하나도 없으면 true.
+  // 원칙: 확인하지 못한 것이 하나라도 있으면 경고색, '없어요'라고 단정하지 않는다.
   function renderSummary(hits, an){
-    var risk = hits.length, ok = an.ok.length, unk = an.unknown.length, total = risk + ok + unk;
+    var sure = hits.filter(function(h){ return !h.fuzzy; }).length, maybe = hits.length - sure;
+    var ok = an.ok.length, unk = an.unknown.length, near = an.near.length;
+    var total = hits.length + near + ok + unk;
     var photo = lastSource === "photo";
+    var photoWarn = photo && photoIssue.length ? "사진 " + photoIssue.join(", ") + "번은 읽지 못했어요. " : "";
     ocrChips.textContent = "";
     ocrSummary.hidden = false;
     if (!total){
       if (photo){
-        setBanner("bad", an.readLines <= 1 ? "글자를 거의 읽지 못했어요. 더 가까이, 밝은 곳에서 글자가 똑바로 서게 다시 찍어 주세요." :
-          "약 이름으로 보이는 줄을 찾지 못했어요. 약 이름이 잘 보이게 다시 찍거나, 아래 ‘인식된 글자 보기·수정’에서 직접 입력해 주세요.", "", true);
+        setBanner("bad", photoWarn + (an.readLines <= 1 ? "글자를 거의 읽지 못했어요. 더 가까이, 밝은 곳에서 글자가 똑바로 서게 다시 찍어 주세요." :
+          "약 이름으로 보이는 줄을 찾지 못했어요. 약 이름이 잘 보이게 다시 찍거나, 아래 ‘인식된 글자 보기·수정’에서 직접 입력해 주세요."), "", true);
       } else {
         setBanner("neutral", "약 이름으로 보이는 줄을 찾지 못했어요. 글자를 직접 고쳐서 다시 대조해 보세요. 목록에 없다고 해서 안전을 보장하는 것은 아니에요.");
       }
       return true;
     }
-    chip("hit", "해당 " + risk);
+    chip("hit", "해당 " + sure);
+    if (maybe + near) chip("unk", "확인 필요 " + (maybe + near));
     if (allNames){ chip("ok", "확인됨 " + ok); if (unk) chip("unk", "못 읽음 " + unk); }
-    var weakNote = an.weakDrug ? " 흐리게 읽힌 줄 " + an.weakDrug + "개는 한 번 더 확인해 주세요." : "";
+    var extra = [];
+    if (an.weakDrug) extra.push("흐리게 읽힌 약 이름 " + an.weakDrug + "개는 한 번 더 확인해 주세요.");
+    if (an.skipped.length) extra.push("대조하지 않은 줄 " + an.skipped.length + "개는 아래에 모아 뒀어요.");
+    if (recTruncated) extra.push("글이 길어 뒷부분은 비슷한 이름까지는 찾지 못했어요.");
+    var tail = extra.length ? " " + extra.join(" ") : "";
+    var found = sure ? " 운전주의 성분이 든 약 <b>" + sure + "개</b>는 찾았어요." : "";
     if (!allNames){
-      setBanner("warn", "운전주의 성분이 든 약 <b>" + risk + "개</b>를 찾았어요.", "약 이름 확인 데이터를 불러오지 못해, 목록에 없는 약은 구분하지 못했어요. 읽지 못한 약은 표시되지 않아요.");
-    } else if (unk){
-      setBanner("warn", "약 이름 " + total + "개 중 <b>" + unk + "개는 확인하지 못했어요.</b>" + (risk ? " 운전주의 성분이 든 약 " + risk + "개는 찾았어요." : ""),
-        "해당 없음이라고 단정할 수 없어요. 아래 표시된 줄을 확인해 주세요.");
-    } else if (risk){
-      setBanner("danger", "읽은 약 " + total + "개를 모두 확인했어요. <b>운전주의 성분이 든 약이 " + risk + "개 있어요.</b>", "참고용이에요. 처방전 약과 개수가 같은지 확인해 주세요." + weakNote);
+      setBanner("warn", photoWarn + "운전주의 성분이 든 약 <b>" + sure + "개</b>를 찾았어요." + (maybe ? " 확인이 필요한 약이 " + maybe + "개 있어요." : ""),
+        "약 이름 확인 데이터를 불러오지 못해, 목록에 없는 약은 구분하지 못했어요. 읽지 못한 약은 표시되지 않아요." + tail);
+    } else if (unk || near || maybe || an.weakDrug || photoWarn){
+      var need = unk + near + maybe;
+      setBanner("warn", photoWarn + "약 이름 " + total + "개 중 " + (need ? "<b>" + need + "개는 확인이 필요해요.</b>" : "<b>다시 확인할 부분이 있어요.</b>") + found,
+        "해당 없음이라고 단정할 수 없어요. 아래 표시를 확인해 주세요." + tail);
+    } else if (sure){
+      setBanner("danger", "약 이름으로 읽은 " + total + "개 중 <b>운전주의 성분이 든 약이 " + sure + "개 있어요.</b>", "참고용이에요. 처방전 약과 개수가 같은지 확인해 주세요." + tail);
     } else {
-      setBanner("ok", "읽은 약 <b>" + total + "개를 모두 확인</b>했어요. 운전주의 성분이 든 약은 없어요.", "참고용이에요. 처방전 약과 개수가 같은지 확인해 주세요." + weakNote);
+      setBanner("ok", "약 이름으로 읽은 <b>" + total + "개에서는 운전주의 성분을 찾지 못했어요.</b>", "안전하다는 뜻은 아니에요. 읽지 못한 약이 없는지 처방전 약과 개수를 비교해 주세요." + tail);
     }
     return false;
   }
@@ -2490,7 +2748,7 @@
     return li;
   }
   function appendOtherRows(an, hasRisk){
-    if (!an.ok.length && !an.unknown.length) return;
+    if (!an.ok.length && !an.unknown.length && !an.near.length) return;
     if (hasRisk){
       var h = document.createElement("p");
       h.className = "res-head"; h.textContent = "그 밖에 읽은 약";
@@ -2498,6 +2756,10 @@
     }
     var ul = document.createElement("ul");
     ul.className = "res-list";
+    an.near.forEach(function(o){
+      var first = o.similar.prods[0];
+      ul.appendChild(plainRow("unk", o.name, "비슷한 글자 하나만 다른 운전주의 약 이름 ‘" + o.similar.label + "’(" + ((first && first.r) || []).join(", ") + ")이 있어요. 원본에서 확인해 주세요", o.line));
+    });
     an.ok.forEach(function(o){
       ul.appendChild(plainRow("ok", o.name, (o.ing ? o.ing + " · " : "") + "목록에 없는 약으로 확인" + (o.weak ? " · 흐리게 읽혔어요" : "")));
     });
@@ -2508,13 +2770,30 @@
     ocrResults.appendChild(ul);
   }
 
+  // 약 이름으로 보지 않은 줄도 숨기지 않고 접어서 보여준다(제형·용량 없이 적힌 약 이름이 섞여 있을 수 있다)
+  function appendSkipped(an){
+    if (!an.skipped.length) return;
+    var d = document.createElement("details");
+    d.className = "skipped";
+    var sm = document.createElement("summary");
+    sm.textContent = "대조하지 않은 줄 " + an.skipped.length + "개 보기 — 약 이름이 있는지 확인해 주세요";
+    d.appendChild(sm);
+    var ul = document.createElement("ul");
+    an.skipped.forEach(function(t){
+      var li = document.createElement("li"); li.textContent = t.length > 60 ? t.slice(0, 60) + "…" : t;
+      ul.appendChild(li);
+    });
+    d.appendChild(ul);
+    ocrResults.appendChild(d);
+  }
+
   function renderRecognition(hits, raw){
     ocrResults.textContent = "";
     var an = analyzeLines(raw || "", hits);
     var empty = renderSummary(hits, an);
-    if (empty) return;
-    if (!hits.length){ appendOtherRows(an, false); return; }
-    if (an.ok.length || an.unknown.length){
+    if (empty){ appendSkipped(an); return; }
+    if (!hits.length){ appendOtherRows(an, false); appendSkipped(an); return; }
+    if (an.ok.length || an.unknown.length || an.near.length){
       var rh = document.createElement("p");
       rh.className = "res-head"; rh.textContent = "운전주의 성분이 든 약";
       ocrResults.appendChild(rh);
@@ -2542,7 +2821,7 @@
         var ik0 = ingKind[h.eng[0]];
         if (ik0 && ik0.mixed && h.kind) meta += " · 제품에 따라 마약류 구분이 다를 수 있어요";
       }
-      if (h.fuzzy) meta += " — 글자가 조금 달라 비슷해서 찾았어요";
+      if (h.fuzzy) meta += h.partial ? " — 이름 일부만 같아요. 같은 약인지 확인해 주세요" : " — 글자가 조금 달라 비슷해서 찾았어요. 원본에서 확인해 주세요";
       row.innerHTML = '<span class="res-text"><span class="res-name ' + kindClass(h.kind) + '">' + kindTagHtml(h.kind) +
         escapeHtml(title) + (h.fuzzy ? '<span class="rec-fuzzy">유사 일치</span>' : "") + '</span>' +
         '<span class="res-meta">' + escapeHtml(meta) + '</span></span>' +
@@ -2622,6 +2901,7 @@
     });
     ocrResults.appendChild(ul);
     appendOtherRows(an, true);
+    appendSkipped(an);
   }
 
   var matchSeq = 0;
@@ -2630,8 +2910,8 @@
     lastSource = source === "photo" ? "photo" : "text";
     var raw = ocrText.value;
     if (!raw.trim()){ resMsg("사진을 올리거나 약 이름을 입력해 주세요."); return; }
-    if (mfdsLoadState === "loading"){ resMsg("제품 데이터를 불러오는 중이에요. 잠시 후 다시 눌러 주세요."); return; }
-    if (mfdsLoadState === "error"){ resMsg("제품 데이터를 불러오지 못해 상품명 대조를 할 수 없어요. 페이지를 새로 고쳐 주세요."); return; }
+    if (mfdsLoadState === "loading"){ matchPending = true; resMsg("제품 데이터를 불러오는 중이에요. 다 불러오면 자동으로 대조해요."); return; }
+    if (mfdsLoadState === "error"){ resMsg("제품 데이터를 불러오지 못해 대조할 수 없어요. 해당 없음이라는 뜻이 아니에요. 홈에서 ‘다시 불러오기’를 눌러 주세요."); return; }
     if (!recIndex) buildRecIndex();
     resMsg("대조하는 중…");
     var my = ++matchSeq;
@@ -2648,6 +2928,7 @@
   // PP-OCRv5(글자 위치 탐지 + 한글 인식, onnxruntime-web)로 읽는다.
   var ORT_VERSION = "1.22.0";
   var ORT_BASE = "https://cdn.jsdelivr.net/npm/onnxruntime-web@" + ORT_VERSION + "/dist/";
+  var ORT_SRI = "sha384-viYmIzsXdPb1ErOTdWrs+j0B4FjltSSGeHvt08cedBpoO5xvp3qMRSo05NZTuuzh";   // ORT_VERSION 을 바꾸면 함께 바꿀 것
   var PADDLEOCR_SRC = "https://cdn.jsdelivr.net/npm/paddleocr@1.1.1/dist/index.mjs";
   var PADDLE_MODELS = [
     { url: "models/ppocrv5_mobile_det.onnx", bytes: 4826518 },
@@ -2666,9 +2947,10 @@
     photoError.textContent = msg;
     photoProgress.hidden = true;
   }
-  function loadScript(src){
+  function loadScript(src, integrity){
     return new Promise(function(resolve, reject){
       var s = document.createElement("script");
+      if (integrity){ s.integrity = integrity; s.crossOrigin = "anonymous"; }   // 내용이 바뀌면 실행하지 않는다
       s.src = src; s.onload = resolve; s.onerror = function(){ reject(new Error("script load failed")); };
       document.head.appendChild(s);
     });
@@ -2720,7 +3002,7 @@
     if (paddleLoading) return paddleLoading;
     paddleLoading = (async function(){
       setPhotoStatus("글자 인식 프로그램을 내려받는 중…(처음 한 번만, 수 초~1분)");
-      if (!window.ort) await loadScript(ORT_BASE + "ort.min.js");
+      if (!window.ort) await loadScript(ORT_BASE + "ort.min.js", ORT_SRI);
       window.ort.env.wasm.wasmPaths = ORT_BASE;
       window.ort.env.wasm.numThreads = 1;   // 교차 출처 격리를 쓰지 않으므로 단일 스레드(제품 사진 로딩을 막지 않기 위함)
       var mod = await import(PADDLEOCR_SRC);
@@ -2732,8 +3014,9 @@
           setPhotoStatus("인식 모델을 내려받는 중… " + (loaded / 1048576).toFixed(1) + " / " + (total / 1048576).toFixed(1) + "MB", loaded / total);
         }));
       }
-      var dictText = await (await fetch("models/ppocrv5_korean_dict.txt")).text();
-      var chars = dictText.split("\n");
+      var dictRes = await fetch("models/ppocrv5_korean_dict.txt");
+      if (!dictRes.ok) throw new Error("HTTP " + dictRes.status + " dictionary");
+      var chars = (await dictRes.text()).split(/\r?\n/);
       if (chars[chars.length - 1] === "") chars.pop();
       setPhotoStatus("인식 엔진을 준비하는 중…(처음 한 번만, 수 초)");
       paddleService = await mod.PaddleOcrService.createInstance({
@@ -2861,16 +3144,25 @@
     photoPreview.src = previewUrl;
     photoCard.hidden = false;
     showView("result");
-    var texts = [], failed = 0, rotatedCount = 0, lastRotated = 0;
+    var texts = [], failedNo = [], rotatedCount = 0, lastRotated = 0;
+    // 이전 사진의 글자·결과가 새 사진 아래 남지 않게 비운다
     lineConf = {};
+    photoIssue = [];
+    ocrText.value = "";
+    matchSeq++;
+    matchPending = false;
     try {
+      if (!wasmSimdSupported()){ var no = new Error("wasm simd unsupported"); no.code = "unsupported"; throw no; }
+      await loadPaddle();   // 인식 프로그램 준비 실패는 사진 장수와 상관없이 한 번만 알린다
       for (var i = 0; i < files.length; i++){
         photoPrefix = many ? "사진 " + (i + 1) + "/" + files.length + " · " : "";
         setPhotoStatus("사진을 준비하는 중…");
         try {
           var read = await readWithPaddle(files[i]);
-          if (read.text) texts.push(read.text);
-          (read.lines || []).forEach(function(l){ if (l.text) lineConf[l.text] = l.conf; });
+          // 줄별 신뢰도의 줄 글자와 대조할 글이 똑같아야 '흐리게 읽힘'이 표시된다
+          var joined = (read.lines || []).map(function(l){ return l.text; }).filter(Boolean).join("\n") || read.text;
+          if (joined) texts.push(joined); else failedNo.push(i + 1);
+          (read.lines || []).forEach(function(l){ if (l.text) lineConf[l.text.trim()] = l.conf; });
           if (read.rotated){
             rotatedCount++; lastRotated = read.rotated;
             if (!many){
@@ -2888,7 +3180,7 @@
           // 이 브라우저에서 아예 못 쓰는 경우나 한 장짜리는 바깥으로 올리고, 여러 장 중 한 장이 실패하면 나머지는 계속 읽는다.
           if ((err && err.code === "unsupported") || !many) throw err;
           console.error(err);
-          failed++;
+          failedNo.push(i + 1);
         }
       }
       photoPrefix = "";
@@ -2903,7 +3195,8 @@
       ocrText.value = text;
       var lineCount = text ? text.split(/\r?\n/).filter(function(l){ return l.trim(); }).length : 0;
       photoLines.textContent = (many ? "사진 " + files.length + "장 · " : "") + (lineCount ? "글자 " + lineCount + "줄 인식" : "") +
-        (failed ? " · " + failed + "장은 읽지 못했어요" : "");
+        (failedNo.length ? " · " + failedNo.length + "장은 읽지 못했어요" : "");
+      photoIssue = many ? failedNo : [];
       if (!text){
         ocrDetails.open = true;
         lastSource = "photo";
@@ -2956,6 +3249,9 @@
     hasResult = true;
     photoCard.hidden = true; photoProgress.hidden = true; photoError.hidden = true; ocrSummary.hidden = true;
     ocrText.value = "";
+    lineConf = {};
+    photoIssue = [];
+    matchSeq++;
     ocrDetails.open = true;
     showView("result");
     resMsg("심평원 조회 화면의 글자를 복사해서 아래 칸에 붙여넣으세요. 붙여넣으면 바로 대조해요.");
@@ -2982,11 +3278,19 @@
     Object.keys(views).forEach(function(k){ views[k].hidden = (k !== name); });
     var changed = currentView !== name;
     currentView = name;
+    if (name !== "file") hidePwCard();   // 화면을 벗어나면 입력하던 비밀번호와 대기 중인 파일을 지운다
     if (!opts.keepNav) setNav(name === "home" ? "photo" : name === "result" ? "photo" : "file");
     if (!opts.noPush && changed){
       try { history.pushState({ view: name }, ""); } catch (e) {}
     }
-    if (!opts.noScroll) window.scrollTo(0, 0);
+    if (!opts.noScroll){
+      window.scrollTo(0, 0);
+      // 화면낭독기·키보드 사용자가 화면이 바뀐 것을 알 수 있게 새 화면의 제목으로 초점을 옮긴다
+      if (changed){
+        var h = views[name].querySelector("h1, h2");
+        if (h){ h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); }
+      }
+    }
   }
   try { history.replaceState({ view: "home" }, ""); } catch (e) {}
   window.addEventListener("popstate", function(e){
@@ -3003,16 +3307,25 @@
   document.getElementById("resultBack").addEventListener("click", goBack);
   document.getElementById("fileBack").addEventListener("click", goBack);
   document.getElementById("excelBack").addEventListener("click", goBack);
-  // '다른 파일 올리기': 파일 선택창을 바로 연다(사용자 클릭 안에서 호출해야 열린다). 안내 화면으로 돌아가 오류가 있으면 거기서 보인다.
-  document.getElementById("excelAgain").addEventListener("click", function(){
-    fileInput.value = "";   // 같은 파일을 다시 골라도 change 가 일어나게 한다
-    fileInput.click();
-    goBack();
+  // '다른 파일 올리기': 파일 선택창을 바로 연다(사용자 클릭 안에서 호출해야 열린다). 고르면 결과가 바뀌고, 취소하면 지금 결과가 남는다.
+  document.getElementById("excelAgain").addEventListener("click", function(){ fileInput.click(); });
+  // '불러온 이력 지우기': 함께 쓰는 기기에서 투약이력이 검색에 남지 않게 한다
+  document.getElementById("excelClear").addEventListener("click", function(){
+    fileSeq++;
+    lastRows = [];
+    excelHits.textContent = ""; resultsBody.textContent = ""; excelChips.textContent = ""; excelBanner.textContent = "";
+    fileNameLabel.textContent = ""; statTotal.textContent = "0";
+    dzFname.textContent = ""; dzFname.hidden = true; dzText.hidden = false; fileInput.value = "";
+    searchIndex = prepareIndex(buildSearchIndex());
+    quickInput.value = ""; renderLive();
+    showView("home");
+    showToast("불러온 투약이력을 지웠어요");
   });
   document.getElementById("openFile").addEventListener("click", function(){ showView("file"); });
 
   navBtns.photo.addEventListener("click", function(){
-    if (hasResult) showView("result"); else showView("home");
+    // 결과 화면에서 한 번 더 누르면 홈(새 사진 찍기·고르기)으로 간다
+    if (hasResult && currentView !== "result") showView("result"); else showView("home");
   });
   navBtns.search.addEventListener("click", function(){
     showView("home", { keepNav: true, noScroll: true });
@@ -3084,6 +3397,7 @@
     });
   }
 
+  loadProducts();
   bindToggle("introMore", "introDetail", "자세히", "접기");
   bindToggle("noticeMore", "noticeFull", "전체 안내", "접기");
 

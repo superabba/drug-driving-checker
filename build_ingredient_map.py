@@ -18,6 +18,8 @@
 
 사용법:  python build_ingredient_map.py
 """
+import datetime
+import hashlib
 import html
 import json
 import os
@@ -49,6 +51,9 @@ WEB_DIR = os.path.join(HERE, "web")
 CACHE_DIR = os.path.join(HERE, "build_cache")
 
 NFS_INGREDIENTS = ["Alfentanil","Alprazolam","Bromazepam","Buprenorphine","Butorphanol","Carisoprodol","Chlordiazepoxide","Clobazam","Clonazepam","Clotiazepam","Codeine","Dexmedetomidine","Dextromethorphan","Diazepam","Diethylpropion","Dihydrocodeine","Diphenhydramine","Doxepin","Doxylamine","Esketamine","Eszopiclone","Ethyl-loflazepate","Etizolam","Etomidate","Fenfluramine","Fentanyl","Flunitrazepam","Flurazepam","Hydrocodone","Hydromorphone","Ketamine","Lorazepam","Mazindol","Meprobamate","Methadone","Methylphenidate","Midazolam","Morphine","Nalbuphine","Oxycodone","Oxymorphone","Pentazocine","Pentobarbital","Pethidine","Phendimetrazine","Phenobarbital","Phentermine","Propofol","Remifentanil","Remimazolam","Sufentanil","Tapentadol","Thiopental","Tiletamine","Triazolam","Zaleplon","Zipeprol","Zolazepam","Zolpidem","Agomelatine","Amantadine","Amisulpride","Amitriptyline","Amoxapine","Aripiprazole","Benztropine","Biperiden","Blonanserin","Bromocriptine","Bromperidol","Bupropion","Buspirone","Carbamazepine","Chlorpheniramine","Chlorpromazine","Chlorprothixene","Citalopram","Clemastine","Clomipramine","Clonidine","Clozapine","Cyclobenzaprine","Dosulepin","Duloxetine","Escitalopram","Eslicarbazepine","Ethosuximide","Fluoxetine","Fluvoxamine","Fosphenytoin","Gabapentin","Haloperidol","Hydroxyzine","Imipramine","Lacosamide","Lamotrigine","Levetiracetam","Levomepromazine","Loxapine","Lurasidone","Milnacipran","Mirtazapine","Molindone","Nortriptyline","Olanzapine","Orphenadrine","Oxcarbazepine","Paliperidone","Paroxetine","Perphenazine","Pheniramine","Phenytoin","Pimozide","Pramipexole","Pregabalin","Primidone","Procyclidine","Quazepam","Quetiapine","Risperidone","Sertraline","Temazepam","Tianeptine","Tofisopam","Topiramate","Tramadol","Trazodone","Trihexyphenidyl","Valproic Acid","Vigabatrin","Vortioxetine","Xylazine","Ziprasidone","Zonisamide","Zotepine"]
+# 원 목록에는 없지만 포함하기로 한 성분(2026-11-29 사용자 결정). web/index.html·checker.py 와 같은 목록.
+EXTRA_INGREDIENTS = ["Brompheniramine", "Dexchlorpheniramine"]
+NFS_INGREDIENTS += EXTRA_INGREDIENTS
 
 SALT_SUFFIXES = ["hydrochloride","hcl","sulfate","sulphate","citrate","tartrate","mesylate","mesilate","besylate","maleate","fumarate","succinate","phosphate","acetate","bromide","nitrate","sodium","potassium","calcium","hydrobromide","hydrate","anhydrous","monohydrate"]
 
@@ -101,7 +106,7 @@ def matched_risk_ingredients(ingr_name):
     if not ingr_name:
         return []
     found = []
-    for part in re.split(r"[,/;]", ingr_name):
+    for part in re.split(r"[,/;+|\r\n]", ingr_name):
         norm = normalize(part)
         if not norm:
             continue
@@ -324,7 +329,9 @@ def stage1_list(get):
 
 def stage2_details(get, matched):
     os.makedirs(CACHE_DIR, exist_ok=True)
-    cache_path = os.path.join(CACHE_DIR, "details_by_page.v5.jsonl")
+    # 캐시는 선별한 품목만 담으므로, 선별 대상이 달라지면 다른 파일을 쓴다(같은 빌드를 재개할 때만 재사용).
+    key = hashlib.sha1(",".join(sorted(matched)).encode()).hexdigest()[:10]
+    cache_path = os.path.join(CACHE_DIR, f"details_by_page.v6.{key}.jsonl")
     done = {}
     if os.path.exists(cache_path):
         with open(cache_path, encoding="utf-8") as f:
@@ -451,6 +458,10 @@ def write_outputs(matched, details):
             json.dump(shards[i], f, ensure_ascii=False, separators=(",", ":"))
         with open(os.path.join(WEB_DIR, "warn", f"{i}.json"), "w", encoding="utf-8") as f:
             json.dump(warn_shards[i], f, ensure_ascii=False, separators=(",", ":"))
+    missing = [seq for seq in matched if seq not in details]
+    with open(os.path.join(WEB_DIR, "data_meta.json"), "w", encoding="utf-8") as f:
+        json.dump({"date": datetime.date.today().isoformat(), "products": len(index),
+                   "ingredients": len(NFS_INGREDIENTS), "missing_details": len(missing)}, f)
     print("마약류 구분 분포:", kind_counts)
     print(f"저장: web/ingredient_products.json ({len(index)}건), web/details/0..{SHARDS-1}.json, web/warn/0..{SHARDS-1}.json")
 

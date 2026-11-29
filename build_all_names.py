@@ -76,7 +76,9 @@ def main():
                 continue
             seen_seq.add(seq)
             ingr = (it.get("ITEM_INGR_NAME") or "").strip()
-            if ingr and b.matched_risk_ingredients(ingr):
+            if not ingr:
+                continue   # 성분 정보가 없으면 "목록에 없는 약으로 확인"의 근거가 될 수 없다
+            if b.matched_risk_ingredients(ingr):
                 skipped_risk += 1   # 운전주의 성분이 든 제품은 ingredient_products.json 이 맡는다
                 continue
             key = brand_key(it.get("ITEM_NAME"))
